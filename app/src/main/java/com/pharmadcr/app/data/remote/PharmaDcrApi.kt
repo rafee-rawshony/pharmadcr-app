@@ -1,0 +1,30 @@
+package com.pharmadcr.app.data.remote
+
+import com.pharmadcr.app.data.remote.dto.ChangePasswordRequest
+import com.pharmadcr.app.data.remote.dto.ChangePasswordResponse
+import com.pharmadcr.app.data.remote.dto.HealthResponse
+import com.pharmadcr.app.data.remote.dto.LoginRequest
+import com.pharmadcr.app.data.remote.dto.LoginResponse
+import retrofit2.Response
+import retrofit2.http.Body
+import retrofit2.http.GET
+import retrofit2.http.POST
+
+interface PharmaDcrApi {
+
+    // Checks if backend server and Oracle DB are reachable
+    @GET("health")
+    suspend fun checkHealth(): Response<HealthResponse>
+
+    // Authenticates MPO, Manager, or Admin and returns JWT token
+    @POST("auth/login")
+    suspend fun login(
+        @Body request: LoginRequest
+    ): Response<LoginResponse>
+
+    // Updates password on first login or user request
+    @POST("auth/change-password")
+    suspend fun changePassword(
+        @Body request: ChangePasswordRequest
+    ): Response<ChangePasswordResponse>
+}
