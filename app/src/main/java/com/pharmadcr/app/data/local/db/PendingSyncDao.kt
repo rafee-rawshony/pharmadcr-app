@@ -1,0 +1,50 @@
+package com.pharmadcr.app.data.local.db
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface PendingSyncDao {
+
+    // Visits
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPendingVisit(visit: PendingVisitEntity)
+
+    @Query("SELECT * FROM pending_visits WHERE syncStatus != 'SYNCED' ORDER BY createdAt ASC")
+    suspend fun getUnsyncedVisits(): List<PendingVisitEntity>
+
+    @Query("SELECT COUNT(*) FROM pending_visits WHERE syncStatus != 'SYNCED'")
+    fun observeUnsyncedVisitCount(): Flow<Int>
+
+    @Query("UPDATE pending_visits SET syncStatus = :status WHERE clientUuid = :uuid")
+    suspend fun updateVisitSyncStatus(uuid: String, status: String)
+
+    // Prescriptions
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPendingPrescription(item: PendingPrescriptionEntity)
+
+    @Query("SELECT * FROM pending_prescriptions WHERE syncStatus != 'SYNCED' ORDER BY createdAt ASC")
+    suspend fun getUnsyncedPrescriptions(): List<PendingPrescriptionEntity>
+
+    @Query("SELECT COUNT(*) FROM pending_prescriptions WHERE syncStatus != 'SYNCED'")
+    fun observeUnsyncedPrescriptionCount(): Flow<Int>
+
+    @Query("UPDATE pending_prescriptions SET syncStatus = :status WHERE clientUuid = :uuid")
+    suspend fun updatePrescriptionSyncStatus(uuid: String, status: String)
+
+    // New Doctors
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPendingNewDoctor(doctor: PendingNewDoctorEntity)
+
+    @Query("SELECT * FROM pending_new_doctors WHERE syncStatus != 'SYNCED' ORDER BY createdAt ASC")
+    suspend fun getUnsyncedNewDoctors(): List<PendingNewDoctorEntity>
+
+    @Query("SELECT COUNT(*) FROM pending_new_doctors WHERE syncStatus != 'SYNCED'")
+    fun observeUnsyncedNewDoctorCount(): Flow<Int>
+
+    @Query("UPDATE pending_new_doctors SET syncStatus = :status WHERE clientUuid = :uuid")
+    suspend fun updateNewDoctorSyncStatus(uuid: String, status: String)
+}
