@@ -2,16 +2,23 @@ package com.pharmadcr.app.data.remote
 
 import com.pharmadcr.app.data.remote.dto.ChangePasswordRequest
 import com.pharmadcr.app.data.remote.dto.ChangePasswordResponse
+import com.pharmadcr.app.data.remote.dto.CreateDoctorRequest
+import com.pharmadcr.app.data.remote.dto.CreateDoctorResponse
 import com.pharmadcr.app.data.remote.dto.HealthResponse
+import com.pharmadcr.app.data.remote.dto.ImageUploadResponse
 import com.pharmadcr.app.data.remote.dto.LoginRequest
 import com.pharmadcr.app.data.remote.dto.LoginResponse
 import com.pharmadcr.app.data.remote.dto.MasterDataResponse
 import com.pharmadcr.app.data.remote.dto.VisitSyncRequest
 import com.pharmadcr.app.data.remote.dto.VisitSyncResponse
+import okhttp3.MultipartBody
+import okhttp3.RequestBody
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.GET
+import retrofit2.http.Multipart
 import retrofit2.http.POST
+import retrofit2.http.Part
 
 interface PharmaDcrApi {
 
@@ -40,4 +47,18 @@ interface PharmaDcrApi {
     suspend fun syncVisits(
         @Body request: VisitSyncRequest
     ): Response<VisitSyncResponse>
+
+    // Uploads nameplate, gift, or prescription image to Cloudinary via backend
+    @Multipart
+    @POST("sync/upload-image")
+    suspend fun uploadImage(
+        @Part image: MultipartBody.Part,
+        @Part("type") type: RequestBody
+    ): Response<ImageUploadResponse>
+
+    // Submits a new doctor request for Manager/Admin approval
+    @POST("mpo/doctors")
+    suspend fun createDoctor(
+        @Body request: CreateDoctorRequest
+    ): Response<CreateDoctorResponse>
 }

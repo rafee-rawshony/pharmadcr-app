@@ -1,0 +1,84 @@
+package com.pharmadcr.app.util
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
+import java.io.File
+import java.io.FileOutputStream
+import kotlin.math.max
+
+object ImageCompressor {
+
+    private const val MAX_DIMENSION = 1280
+    private const val JPEG_QUALITY = 82
+
+    // Resizes, fixes camera orientation, and compresses photo to a lightweight JPEG
+    fun compressForUpload(context: Context, sourcePath: String): File {
+        val sourceFile = File(sourcePath)
+        if (!sourceFile.exists()) return sourceFile
+
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(sourceFile.absolutePath, bounds)
+
+            val sampleSize = calculateSampleSize(bounds.outWidth, bounds.outHeight)
+            val decodeOptions = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val decoded = BitmapFactory.decodeFile(sourceFile.absolutePath, decodeOptions)
+                ?: return sourceFile
+
+            val oriented = fixOrientation(decoded, sourceFile.absolutePath)
+            val outputFile = File(
+                context.cacheDir,
+                "upload_${System.currentTimeMillis()}.jpg"
+            )
+
+            FileOutputStream(outputFile).use { out ->
+                oriented.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+            }
+
+            if (oriented !== decoded) {
+                decoded.recycle()
+            }
+            oriented.recycle()
+
+            outputFile
+        } catch (_: Exception) {
+            sourceFile
+        }
+    }
+
+    private fun calculateSampleSize(width: Int, height: Int): Int {
+        var sample = 1
+        var longest = max(width, height)
+        while (longest / 2 >= MAX_DIMENSION) {
+            sample *= 2
+            longest /= 2
+        }
+        return sample
+    }
+
+    private fun fixOrientation(bitmap: Bitmap, filePath: String): Bitmap {
+        val orientation = try {
+            ExifInterface(filePath).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL
+            )
+        } catch (_: Exception) {
+            ExifInterface.ORIENTATION_NORMAL
+        }
+
+        val angle = when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+            else -> 0f
+        }
+
+        if (angle == 0f) return bitmap
+
+        val matrix = Matrix().apply { postRotate(angle) }
+        return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+    }
+}

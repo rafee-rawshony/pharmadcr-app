@@ -37,19 +37,29 @@ data class PendingPrescriptionEntity(
     val createdAt: Long = System.currentTimeMillis()
 )
 
-// Stores new doctor requests submitted from the field
+// Stores new doctor requests submitted from the field matching POST /api/v1/mpo/doctors
 @Entity(tableName = "pending_new_doctors")
 data class PendingNewDoctorEntity(
     @PrimaryKey val clientUuid: String,
+    val taskId: Int? = null,
+    val bmdcRegNo: String,
+    val title: String = "Dr.",
     val fullName: String,
-    val bmdcRegNo: String? = null,
-    val degree: String? = null,
-    val specialty: String? = null,
-    val chamberAddress: String? = null,
-    val phone: String? = null,
-    val chamberLat: Double? = null,
-    val chamberLng: Double? = null,
-    val nameplatePhotoPath: String? = null,
+    val degree: String,
+    val specialty: String,
+    val doctorType: String = "NON_CORE",
+    val dob: String? = null,
+    val anniversaryDate: String? = null,
+    val mobile: String? = null,
+    val assistantName: String? = null,
+    val assistantMobile: String? = null,
+    val hospitalName: String? = null,
+    val chamberAddress: String,
+    val chamberLat: Double,
+    val chamberLng: Double,
+    val visitingDaysHours: String? = null,
+    val nameplatePhotoPath: String,
+    val uploadedImageUrl: String? = null,
     val syncStatus: String = "PENDING",
     val createdAt: Long = System.currentTimeMillis()
 )

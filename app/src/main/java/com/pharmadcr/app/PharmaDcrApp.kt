@@ -5,6 +5,7 @@ import com.pharmadcr.app.data.local.SessionManager
 import com.pharmadcr.app.data.local.db.PharmaDcrDatabase
 import com.pharmadcr.app.data.remote.PharmaDcrApi
 import com.pharmadcr.app.data.remote.RetrofitClient
+import com.pharmadcr.app.data.repository.DoctorRepository
 import com.pharmadcr.app.data.repository.SyncRepository
 import com.pharmadcr.app.data.repository.VisitRepository
 
@@ -26,6 +27,9 @@ class PharmaDcrApp : Application() {
     lateinit var visitRepository: VisitRepository
         private set
 
+    lateinit var doctorRepository: DoctorRepository
+        private set
+
     override fun onCreate() {
         super.onCreate()
         sessionManager = SessionManager(applicationContext)
@@ -37,6 +41,13 @@ class PharmaDcrApp : Application() {
             pendingSyncDao = database.pendingSyncDao()
         )
         visitRepository = VisitRepository(
+            api = api,
+            masterDataDao = database.masterDataDao(),
+            pendingSyncDao = database.pendingSyncDao(),
+            syncRepository = syncRepository,
+            appContext = applicationContext
+        )
+        doctorRepository = DoctorRepository(
             api = api,
             masterDataDao = database.masterDataDao(),
             pendingSyncDao = database.pendingSyncDao(),

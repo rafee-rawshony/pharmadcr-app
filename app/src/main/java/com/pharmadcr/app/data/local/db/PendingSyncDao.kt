@@ -13,6 +13,9 @@ interface PendingSyncDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPendingVisit(visit: PendingVisitEntity)
 
+    @Query("SELECT * FROM pending_visits ORDER BY createdAt DESC")
+    fun observeAllVisits(): Flow<List<PendingVisitEntity>>
+
     @Query("SELECT * FROM pending_visits WHERE syncStatus != 'SYNCED' ORDER BY createdAt ASC")
     suspend fun getUnsyncedVisits(): List<PendingVisitEntity>
 
@@ -21,9 +24,6 @@ interface PendingSyncDao {
 
     @Query("UPDATE pending_visits SET syncStatus = :status WHERE clientUuid = :uuid")
     suspend fun updateVisitSyncStatus(uuid: String, status: String)
-
-    @Query("SELECT * FROM pending_visits ORDER BY createdAt DESC")
-    fun observeAllVisits(): Flow<List<PendingVisitEntity>>
 
     // Prescriptions
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -48,6 +48,12 @@ interface PendingSyncDao {
     @Query("SELECT COUNT(*) FROM pending_new_doctors WHERE syncStatus != 'SYNCED'")
     fun observeUnsyncedNewDoctorCount(): Flow<Int>
 
+    @Query("UPDATE pending_new_doctors SET uploadedImageUrl = :imageUrl WHERE clientUuid = :uuid")
+    suspend fun updateNewDoctorUploadedUrl(uuid: String, imageUrl: String)
+
     @Query("UPDATE pending_new_doctors SET syncStatus = :status WHERE clientUuid = :uuid")
     suspend fun updateNewDoctorSyncStatus(uuid: String, status: String)
+
+    @Query("DELETE FROM pending_new_doctors WHERE clientUuid = :uuid")
+    suspend fun deletePendingNewDoctor(uuid: String)
 }
