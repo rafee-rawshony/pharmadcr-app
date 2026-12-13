@@ -11,6 +11,7 @@ import com.pharmadcr.app.data.remote.dto.PrescriptionProductItemDto
 import com.pharmadcr.app.data.remote.dto.PrescriptionSyncRequest
 import com.pharmadcr.app.data.sync.AutoSyncScheduler
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import java.io.File
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -28,6 +29,12 @@ class PrescriptionRepository(
 
     val draftPrescriptionsFlow: Flow<List<PendingPrescriptionEntity>> =
         pendingSyncDao.observeDraftPrescriptions()
+
+    val calledDoctorIdsTodayFlow: Flow<Set<Int>> = pendingSyncDao.observeAllVisits()
+        .map { visits ->
+            val today = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
+            visits.filter { it.visitDate == today }.map { it.doctorId }.toSet()
+        }
 
     val submittedPrescriptionsFlow: Flow<List<PendingPrescriptionEntity>> =
         pendingSyncDao.observeSubmittedPrescriptions()

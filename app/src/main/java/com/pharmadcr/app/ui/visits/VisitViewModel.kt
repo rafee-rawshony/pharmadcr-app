@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
@@ -34,6 +35,7 @@ data class DoctorCallUiState(
     val distanceMeters: Double? = null,
     val isGpsVerified: Boolean = false,
     val gpsError: String? = null,
+    val visitShift: String = defaultVisitShift(), // "MORNING" or "EVENING"
     val detailedProductIds: Set<Int> = emptySet(),
     val sampleQuantities: Map<Int, Int> = emptyMap(),
     val giftQuantities: Map<Int, Int> = emptyMap(),
@@ -41,6 +43,10 @@ data class DoctorCallUiState(
     val isSubmitting: Boolean = false,
     val submitError: String? = null
 )
+
+fun defaultVisitShift(): String {
+    return if (LocalTime.now().hour < 15) "MORNING" else "EVENING"
+}
 
 class VisitViewModel(
     private val syncRepository: SyncRepository,
@@ -99,8 +105,12 @@ class VisitViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
     fun resetCallForm() {
-        _callState.value = DoctorCallUiState()
+        _callState.value = DoctorCallUiState(visitShift = defaultVisitShift())
         _productSearchQuery.value = ""
+    }
+
+    fun onVisitShiftChange(shift: String) {
+        _callState.update { it.copy(visitShift = shift, submitError = null) }
     }
 
     fun onProductSearchQueryChange(query: String) {
@@ -272,6 +282,7 @@ class VisitViewModel(
                 doctorId = doctor.doctorId,
                 doctorName = doctor.fullName,
                 planId = planId,
+                visitShift = state.visitShift,
                 latitude = gps.latitude,
                 longitude = gps.longitude,
                 distanceMeters = state.distanceMeters,

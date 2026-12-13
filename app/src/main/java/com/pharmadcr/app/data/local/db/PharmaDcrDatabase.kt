@@ -17,7 +17,7 @@ import androidx.room.RoomDatabase
         PendingPrescriptionEntity::class,
         PendingNewDoctorEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 abstract class PharmaDcrDatabase : RoomDatabase() {

@@ -20,8 +20,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.FactCheck
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.PhotoLibrary
@@ -135,7 +135,7 @@ private fun DoctorCallsList(visits: List<PendingVisitEntity>) {
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.FactCheck,
+                    imageVector = Icons.AutoMirrored.Outlined.FactCheck,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(44.dp)
@@ -372,6 +372,12 @@ private fun PrescriptionHistoryCard(
 
 @Composable
 private fun VisitHistoryCard(visit: PendingVisitEntity) {
+    val shiftLabel = if (visit.visitShift.equals("EVENING", ignoreCase = true)) {
+        "Evening"
+    } else {
+        "Morning"
+    }
+
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -414,7 +420,7 @@ private fun VisitHistoryCard(visit: PendingVisitEntity) {
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = visit.visitDate,
+                    text = "${visit.visitDate} • $shiftLabel",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

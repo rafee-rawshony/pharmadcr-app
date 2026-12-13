@@ -355,8 +355,8 @@ private fun DoctorDetailSheetContent(
             Text(if (draftCount > 0) "Capture More Prescriptions" else "Capture Prescription")
         }
 
-        // 3. Submit Pending Prescriptions (placed directly below Capture Prescription)
-        if (pendingCount > 0) {
+        // 3. Submit Pending Prescriptions (only allowed if this doctor was called today)
+        if (isCalledToday && pendingCount > 0) {
             FilledTonalButton(
                 onClick = onOpenDraftPrescriptionsClick,
                 modifier = Modifier

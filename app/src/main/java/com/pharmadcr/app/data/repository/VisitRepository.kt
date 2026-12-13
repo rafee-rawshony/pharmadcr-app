@@ -36,6 +36,7 @@ class VisitRepository(
         doctorId: Int,
         doctorName: String,
         planId: Int?,
+        visitShift: String,
         latitude: Double,
         longitude: Double,
         distanceMeters: Double?,
@@ -43,9 +44,7 @@ class VisitRepository(
         productItems: List<VisitProductItemDto>,
         giftItems: List<VisitGiftItemDto>
     ): Result<Unit> {
-        val now = LocalDateTime.now()
         val visitDate = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
-        val timestamp = now.format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
 
         val visitEntity = PendingVisitEntity(
             clientUuid = UUID.randomUUID().toString(),
@@ -53,12 +52,12 @@ class VisitRepository(
             doctorName = doctorName,
             planId = planId,
             visitDate = visitDate,
-            checkInTime = timestamp,
+            visitShift = visitShift,
             notes = remarks?.trim()?.takeIf { it.isNotEmpty() },
             latitude = latitude,
             longitude = longitude,
             distanceMeters = distanceMeters,
-            samplesJson = gson.toJson(productItems),
+            productsJson = gson.toJson(productItems),
             giftsJson = gson.toJson(giftItems),
             syncStatus = "PENDING"
         )
@@ -86,7 +85,7 @@ class VisitRepository(
 
         val payloads = unsynced.map { entity ->
             val items: List<VisitProductItemDto> = runCatching {
-                gson.fromJson<List<VisitProductItemDto>>(entity.samplesJson, productListType)
+                gson.fromJson<List<VisitProductItemDto>>(entity.productsJson, productListType)
             }.getOrDefault(emptyList())
 
             val gifts: List<VisitGiftItemDto> = runCatching {
@@ -98,10 +97,7 @@ class VisitRepository(
                 doctorId = entity.doctorId,
                 planId = entity.planId,
                 visitDate = entity.visitDate,
-                checkInTime = entity.checkInTime,
-                checkOutTime = entity.checkInTime,
-                checkInLat = entity.latitude,
-                checkInLng = entity.longitude,
+                visitShift = entity.visitShift,
                 distanceMeters = entity.distanceMeters,
                 remarks = entity.notes,
                 items = items,

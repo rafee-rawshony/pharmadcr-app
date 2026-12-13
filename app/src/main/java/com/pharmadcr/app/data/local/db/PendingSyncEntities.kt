@@ -11,15 +11,14 @@ data class PendingVisitEntity(
     val doctorName: String = "",
     val planId: Int? = null,
     val visitDate: String,
-    val checkInTime: String? = null,
-    val notes: String? = null,
-    val latitude: Double? = null,
-    val longitude: Double? = null,
+    val visitShift: String = "MORNING", // MORNING or EVENING
+    val latitude: Double,
+    val longitude: Double,
     val distanceMeters: Double? = null,
-    val samplesJson: String = "[]",
+    val productsJson: String = "[]",
     val giftsJson: String = "[]",
-    val nameplatePhotoPath: String? = null,
-    val syncStatus: String = "PENDING", // PENDING, SYNCED, FAILED
+    val notes: String? = null,
+    val syncStatus: String = "PENDING",
     val createdAt: Long = System.currentTimeMillis()
 )
 

@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.MyLocation
@@ -32,6 +33,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -172,6 +174,54 @@ fun DoctorCallScreen(
                 onVerifyClick = ::requestGpsVerification
             )
 
+            // Visit Time / Shift Selector (MORNING or EVENING)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Visit Time *",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    val isMorning = uiState.visitShift == "MORNING"
+                    val isEvening = uiState.visitShift == "EVENING"
+
+                    FilterChip(
+                        selected = isMorning,
+                        onClick = { visitViewModel.onVisitShiftChange("MORNING") },
+                        leadingIcon = if (isMorning) {
+                            {
+                                Icon(
+                                    imageVector = Icons.Outlined.Check,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        } else null,
+                        label = { Text("Morning") },
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    FilterChip(
+                        selected = isEvening,
+                        onClick = { visitViewModel.onVisitShiftChange("EVENING") },
+                        leadingIcon = if (isEvening) {
+                            {
+                                Icon(
+                                    imageVector = Icons.Outlined.Check,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        } else null,
+                        label = { Text("Evening") },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
             // Products detailed & Sample distribution (with search for 500+ medicines)
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -219,7 +269,6 @@ fun DoctorCallScreen(
                     )
                 }
             } else {
-                // Show top 40 matching items in scroll list for smooth performance with 500+ products
                 val visibleProducts = remember(filteredProducts) { filteredProducts.take(40) }
                 visibleProducts.forEach { product ->
                     val availableQty = stockByProductId[product.productId]?.availableQty ?: 0
@@ -256,7 +305,6 @@ fun DoctorCallScreen(
                                 )
                             }
 
-                            // Sample quantity stepper always visible next to every product
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(
                                     text = "Sample",

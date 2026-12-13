@@ -11,6 +11,7 @@ data class VisitPayloadDto(
     @SerializedName("doctor_id") val doctorId: Int,
     @SerializedName("plan_id") val planId: Int? = null,
     @SerializedName("visit_date") val visitDate: String,
+    @SerializedName("visit_shift") val visitShift: String = "MORNING",
     @SerializedName("check_in_time") val checkInTime: String? = null,
     @SerializedName("check_out_time") val checkOutTime: String? = null,
     @SerializedName("check_in_lat") val checkInLat: Double? = null,

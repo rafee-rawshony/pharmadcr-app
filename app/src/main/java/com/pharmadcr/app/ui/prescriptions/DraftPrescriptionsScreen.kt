@@ -290,6 +290,8 @@ private fun DraftTaggingDetailScreen(
     onBackClick: () -> Unit,
     onDraftSubmitted: (String) -> Unit
 ) {
+    val visitedDoctorsToday by prescriptionViewModel.visitedDoctorsToday.collectAsState()
+    val calledDoctorIdsToday by prescriptionViewModel.calledDoctorIdsToday.collectAsState()
     val doctorQuery by prescriptionViewModel.doctorSearchQuery.collectAsState()
     val filteredDoctors by prescriptionViewModel.filteredDoctors.collectAsState()
     val lastAssignedDoctor by prescriptionViewModel.lastAssignedDoctor.collectAsState()
@@ -389,115 +391,134 @@ private fun DraftTaggingDetailScreen(
                 }
             }
 
-            // 2. Doctor Selection (Pre-filled if captured under a Doctor; 1-tap reuse if unassigned)
+            // 2. Doctor Selection (Locked strictly to doctors visited TODAY)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Doctor *",
+                    text = "Doctor (Visited Today) *",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
-                if (taggingState.selectedDoctor != null) {
+                if (taggingState.selectedDoctor != null && visitedDoctorsToday.size > 1) {
                     OutlinedButton(onClick = { showDoctorPicker = !showDoctorPicker }) {
                         Text(if (showDoctorPicker) "Done" else "Change")
                     }
                 }
             }
 
-            // 1-Tap shortcut if this draft has no doctor yet and another doctor was just used
-            val quickDoctor = lastAssignedDoctor
-            if (taggingState.selectedDoctor == null && quickDoctor != null) {
-                AssistChip(
-                    onClick = {
-                        prescriptionViewModel.selectDoctorForDraft(quickDoctor)
-                        showDoctorPicker = false
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Outlined.Person,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    },
-                    label = { Text("Use ${quickDoctor.fullName}") }
-                )
-            }
-
-            if (taggingState.selectedDoctor != null) {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Text(
-                            text = taggingState.selectedDoctor.fullName,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        if (!taggingState.selectedDoctor.chamberAddress.isNullOrBlank()) {
-                            Text(
-                                text = taggingState.selectedDoctor.chamberAddress,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+            if (visitedDoctorsToday.isEmpty()) {
+                Card(
+                    colors = androidx.compose.material3.CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "No doctor visited today. Complete a Doctor Call first before submitting this prescription.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            } else {
+                val quickDoctor = lastAssignedDoctor
+                if (
+                    taggingState.selectedDoctor == null &&
+                    quickDoctor != null &&
+                    calledDoctorIdsToday.contains(quickDoctor.doctorId)
+                ) {
+                    AssistChip(
+                        onClick = {
+                            prescriptionViewModel.selectDoctorForDraft(quickDoctor)
+                            showDoctorPicker = false
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Outlined.Person,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
                             )
+                        },
+                        label = { Text("Use ${quickDoctor.fullName}") }
+                    )
+                }
+
+                if (taggingState.selectedDoctor != null) {
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(
+                                text = taggingState.selectedDoctor.fullName,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            if (!taggingState.selectedDoctor.chamberAddress.isNullOrBlank()) {
+                                Text(
+                                    text = taggingState.selectedDoctor.chamberAddress,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
-            }
 
-            if (showDoctorPicker || taggingState.selectedDoctor == null) {
-                OutlinedTextField(
-                    value = doctorQuery,
-                    onValueChange = prescriptionViewModel::onDoctorSearchQueryChange,
-                    placeholder = { Text("Search doctor name or chamber...") },
-                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (doctorQuery.isNotEmpty()) {
-                            IconButton(onClick = { prescriptionViewModel.onDoctorSearchQueryChange("") }) {
-                                Icon(Icons.Outlined.Close, contentDescription = "Clear")
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                filteredDoctors.take(8).forEach { doc ->
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                prescriptionViewModel.selectDoctorForDraft(doc)
-                                showDoctorPicker = false
-                            }
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = doc.fullName,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                if (!doc.specialty.isNullOrBlank()) {
-                                    Text(
-                                        text = doc.specialty,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                if (showDoctorPicker || taggingState.selectedDoctor == null) {
+                    OutlinedTextField(
+                        value = doctorQuery,
+                        onValueChange = prescriptionViewModel::onDoctorSearchQueryChange,
+                        placeholder = { Text("Search today's visited doctor...") },
+                        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (doctorQuery.isNotEmpty()) {
+                                IconButton(onClick = { prescriptionViewModel.onDoctorSearchQueryChange("") }) {
+                                    Icon(Icons.Outlined.Close, contentDescription = "Clear")
                                 }
                             }
-                            if (taggingState.selectedDoctor?.doctorId == doc.doctorId) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Check,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    filteredDoctors.forEach { doc ->
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    prescriptionViewModel.selectDoctorForDraft(doc)
+                                    showDoctorPicker = false
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = doc.fullName,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    if (!doc.specialty.isNullOrBlank()) {
+                                        Text(
+                                            text = doc.specialty,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                if (taggingState.selectedDoctor?.doctorId == doc.doctorId) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Check,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                             }
                         }
                     }
