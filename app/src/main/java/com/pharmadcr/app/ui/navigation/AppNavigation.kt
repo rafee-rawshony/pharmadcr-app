@@ -13,6 +13,7 @@ import com.pharmadcr.app.ui.auth.AuthViewModel
 import com.pharmadcr.app.ui.auth.ChangePasswordScreen
 import com.pharmadcr.app.ui.auth.LoginScreen
 import com.pharmadcr.app.ui.auth.SessionState
+import com.pharmadcr.app.ui.doctors.AddDoctorViewModel
 import com.pharmadcr.app.ui.doctors.DoctorsViewModel
 import com.pharmadcr.app.ui.main.MainShellScreen
 import com.pharmadcr.app.ui.sync.SyncViewModel
@@ -23,6 +24,7 @@ fun AppNavigation(
     authViewModel: AuthViewModel,
     syncViewModel: SyncViewModel,
     doctorsViewModel: DoctorsViewModel,
+    addDoctorViewModel: AddDoctorViewModel,
     visitViewModel: VisitViewModel
 ) {
     val sessionState by authViewModel.sessionState.collectAsState()
@@ -65,6 +67,7 @@ fun AppNavigation(
                 session = state.session,
                 syncViewModel = syncViewModel,
                 doctorsViewModel = doctorsViewModel,
+                addDoctorViewModel = addDoctorViewModel,
                 visitViewModel = visitViewModel,
                 onLogoutClick = authViewModel::logout
             )

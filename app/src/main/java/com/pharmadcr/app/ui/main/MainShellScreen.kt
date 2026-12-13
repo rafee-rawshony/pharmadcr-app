@@ -48,6 +48,8 @@ import androidx.compose.ui.unit.dp
 import com.pharmadcr.app.data.local.UserSession
 import com.pharmadcr.app.data.local.db.DoctorEntity
 import com.pharmadcr.app.data.local.db.TourPlanEntity
+import com.pharmadcr.app.ui.doctors.AddDoctorScreen
+import com.pharmadcr.app.ui.doctors.AddDoctorViewModel
 import com.pharmadcr.app.ui.doctors.DoctorsScreen
 import com.pharmadcr.app.ui.doctors.DoctorsViewModel
 import com.pharmadcr.app.ui.sync.DashboardSummary
@@ -75,11 +77,13 @@ fun MainShellScreen(
     session: UserSession,
     syncViewModel: SyncViewModel,
     doctorsViewModel: DoctorsViewModel,
+    addDoctorViewModel: AddDoctorViewModel,
     visitViewModel: VisitViewModel,
     onLogoutClick: () -> Unit
 ) {
     var currentTab by rememberSaveable { mutableStateOf(MainTab.HOME) }
     var activeCall by remember { mutableStateOf<ActiveCallTarget?>(null) }
+    var showAddDoctor by rememberSaveable { mutableStateOf(false) }
 
     val summary by syncViewModel.dashboardSummary.collectAsState()
     val tourPlans by syncViewModel.tourPlans.collectAsState()
@@ -88,7 +92,20 @@ fun MainShellScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
-    // Full-screen GPS-verified Doctor Call form when a doctor is selected
+    if (showAddDoctor) {
+        AddDoctorScreen(
+            addDoctorViewModel = addDoctorViewModel,
+            onBackClick = { showAddDoctor = false },
+            onDoctorSubmitted = { message ->
+                showAddDoctor = false
+                scope.launch {
+                    snackbarHostState.showSnackbar(message)
+                }
+            }
+        )
+        return
+    }
+
     val target = activeCall
     if (target != null) {
         DoctorCallScreen(
@@ -145,7 +162,6 @@ fun MainShellScreen(
                     summary = summary,
                     tourPlans = tourPlans,
                     onTourPlanClick = { plan ->
-                        // Find full doctor chamber info for this scheduled plan
                         val matchedDoctor = allDoctors.find { it.doctorId == plan.doctorId }
                             ?: DoctorEntity(
                                 doctorId = plan.doctorId,
@@ -158,12 +174,12 @@ fun MainShellScreen(
                 MainTab.DOCTORS -> DoctorsScreen(
                     doctorsViewModel = doctorsViewModel,
                     onStartVisitClick = { doctor ->
-                        // Link to today's tour plan automatically if scheduled
                         val matchingPlanId = tourPlans
                             .firstOrNull { it.doctorId == doctor.doctorId && !it.status.equals("COMPLETED", true) }
                             ?.planId
                         activeCall = ActiveCallTarget(doctor = doctor, planId = matchingPlanId)
-                    }
+                    },
+                    onAddDoctorClick = { showAddDoctor = true }
                 )
 
                 MainTab.VISITS -> VisitsScreen(visitViewModel = visitViewModel)
@@ -250,7 +266,6 @@ private fun HomeTabContent(
             StatCard("Tasks", summary.taskCount, Modifier.weight(1f))
         }
 
-        // Manager-assigned tour plan for today (tap any doctor to start GPS call)
         Text(
             text = "Today's Tour Plan",
             style = MaterialTheme.typography.titleMedium,

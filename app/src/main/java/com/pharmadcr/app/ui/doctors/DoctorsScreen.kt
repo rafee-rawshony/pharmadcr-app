@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.LocationOn
@@ -25,6 +26,7 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,73 +53,84 @@ import com.pharmadcr.app.data.local.db.DoctorEntity
 @Composable
 fun DoctorsScreen(
     doctorsViewModel: DoctorsViewModel,
-    onStartVisitClick: (DoctorEntity) -> Unit
+    onStartVisitClick: (DoctorEntity) -> Unit,
+    onAddDoctorClick: () -> Unit
 ) {
     val searchQuery by doctorsViewModel.searchQuery.collectAsState()
     val doctors by doctorsViewModel.filteredDoctors.collectAsState()
     var selectedDoctor by remember { mutableStateOf<DoctorEntity?>(null) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp)
-    ) {
-        Spacer(modifier = Modifier.height(8.dp))
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp)
+        ) {
+            Spacer(modifier = Modifier.height(8.dp))
 
-        // Instant search box for assigned doctors and chambers
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = doctorsViewModel::onSearchQueryChange,
-            placeholder = { Text("Search by name, specialty, chamber...") },
-            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-            trailingIcon = {
-                if (searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { doctorsViewModel.onSearchQueryChange("") }) {
-                        Icon(Icons.Outlined.Close, contentDescription = "Clear search")
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = doctorsViewModel::onSearchQueryChange,
+                placeholder = { Text("Search by name, specialty, chamber...") },
+                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { doctorsViewModel.onSearchQueryChange("") }) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Clear search")
+                        }
                     }
-                }
-            },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
+                },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
 
-        Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-        Text(
-            text = "${doctors.size} assigned doctor(s)",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+            Text(
+                text = "${doctors.size} assigned doctor(s)",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
-        Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-        if (doctors.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = if (searchQuery.isBlank()) "No doctors assigned yet" else "No matching doctor found",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        } else {
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(bottom = 16.dp)
-            ) {
-                items(doctors, key = { it.doctorId }) { doctor ->
-                    DoctorListItem(
-                        doctor = doctor,
-                        onClick = { selectedDoctor = doctor }
+            if (doctors.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (searchQuery.isBlank()) "No doctors assigned yet" else "No matching doctor found",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            } else {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(bottom = 84.dp)
+                ) {
+                    items(doctors, key = { it.doctorId }) { doctor ->
+                        DoctorListItem(
+                            doctor = doctor,
+                            onClick = { selectedDoctor = doctor }
+                        )
+                    }
                 }
             }
         }
+
+        // Floating button to add a new doctor from the field
+        ExtendedFloatingActionButton(
+            onClick = onAddDoctorClick,
+            icon = { Icon(Icons.Outlined.Add, contentDescription = null) },
+            text = { Text("Add Doctor") },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(16.dp)
+        )
     }
 
-    // Bottom sheet showing chamber details before starting GPS-verified visit
     val activeDoctor = selectedDoctor
     if (activeDoctor != null) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -249,7 +262,6 @@ private fun DoctorDetailSheetContent(
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        // Direct action to verify GPS at chamber and log the Doctor Call
         Button(
             onClick = onStartVisitClick,
             modifier = Modifier

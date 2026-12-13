@@ -7,6 +7,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pharmadcr.app.data.repository.AuthRepository
 import com.pharmadcr.app.ui.auth.AuthViewModel
+import com.pharmadcr.app.ui.doctors.AddDoctorViewModel
 import com.pharmadcr.app.ui.doctors.DoctorsViewModel
 import com.pharmadcr.app.ui.navigation.AppNavigation
 import com.pharmadcr.app.ui.sync.SyncViewModel
@@ -39,6 +40,13 @@ class MainActivity : ComponentActivity() {
                 val doctorsViewModel: DoctorsViewModel = viewModel(
                     factory = DoctorsViewModel.Factory(app.syncRepository)
                 )
+                val addDoctorViewModel: AddDoctorViewModel = viewModel(
+                    factory = AddDoctorViewModel.Factory(
+                        syncRepository = app.syncRepository,
+                        doctorRepository = app.doctorRepository,
+                        appContext = app.applicationContext
+                    )
+                )
                 val visitViewModel: VisitViewModel = viewModel(
                     factory = VisitViewModel.Factory(
                         syncRepository = app.syncRepository,
@@ -51,6 +59,7 @@ class MainActivity : ComponentActivity() {
                     authViewModel = authViewModel,
                     syncViewModel = syncViewModel,
                     doctorsViewModel = doctorsViewModel,
+                    addDoctorViewModel = addDoctorViewModel,
                     visitViewModel = visitViewModel
                 )
             }
