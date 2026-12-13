@@ -21,6 +21,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -44,12 +45,14 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -95,8 +98,11 @@ fun InAppCameraScreen(
     }
     var isCapturing by remember { mutableStateOf(false) }
     var showFlash by remember { mutableStateOf(false) }
+    var localCapturedCount by remember { mutableIntStateOf(0) }
     var lastCapturedPath by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    val totalCaptured = maxOf(capturedCount, localCapturedCount)
 
     val lastThumbBitmap = remember(lastCapturedPath) {
         lastCapturedPath?.let { path ->
@@ -129,7 +135,7 @@ fun InAppCameraScreen(
     }
 
     BackHandler(enabled = !isCapturing) {
-        if (onDoneClick != null && capturedCount > 0) {
+        if (onDoneClick != null && totalCaptured > 0) {
             onDoneClick()
         } else {
             onCloseClick()
@@ -141,7 +147,7 @@ fun InAppCameraScreen(
             TopAppBar(
                 title = {
                     Text(
-                        if (capturedCount > 0) "$title ($capturedCount)" else title
+                        if (totalCaptured > 0) "$title ($totalCaptured)" else title
                     )
                 },
                 navigationIcon = {
@@ -150,6 +156,20 @@ fun InAppCameraScreen(
                             imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                             contentDescription = "Close Camera"
                         )
+                    }
+                },
+                actions = {
+                    if (onDoneClick != null && totalCaptured > 0) {
+                        TextButton(
+                            onClick = onDoneClick,
+                            enabled = !isCapturing
+                        ) {
+                            Text(
+                                text = "Done ($totalCaptured)",
+                                color = Color(0xFFA5F3FC),
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -218,7 +238,6 @@ fun InAppCameraScreen(
                     modifier = Modifier.fillMaxSize()
                 )
 
-                // Visual shutter flash overlay when a photo is captured
                 AnimatedVisibility(
                     visible = showFlash,
                     enter = fadeIn(),
@@ -243,13 +262,12 @@ fun InAppCameraScreen(
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 )
 
-                // Bottom control bar with Thumbnail + Shutter + Clear Done Button
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .background(Color.Black.copy(alpha = 0.65f))
-                        .padding(horizontal = 20.dp, vertical = 18.dp),
+                        .background(Color.Black.copy(alpha = 0.7f))
+                        .padding(horizontal = 16.dp, vertical = 18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -259,9 +277,9 @@ fun InAppCameraScreen(
                             color = MaterialTheme.colorScheme.errorContainer,
                             style = MaterialTheme.typography.bodySmall
                         )
-                    } else if (capturedCount > 0) {
+                    } else if (totalCaptured > 0) {
                         Text(
-                            text = "$capturedCount photo(s) saved — capture more or tap Done",
+                            text = "$totalCaptured photo(s) captured — take more or tap Done",
                             color = Color(0xFFA5F3FC),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold
@@ -275,7 +293,7 @@ fun InAppCameraScreen(
                     ) {
                         // Left: Last captured photo thumbnail preview
                         Box(
-                            modifier = Modifier.width(104.dp),
+                            modifier = Modifier.weight(1f),
                             contentAlignment = Alignment.CenterStart
                         ) {
                             if (lastThumbBitmap != null) {
@@ -312,6 +330,7 @@ fun InAppCameraScreen(
                                                     withContext(Dispatchers.IO) {
                                                         ImageCompressor.normalizeOrientationInPlace(photoFile)
                                                     }
+                                                    localCapturedCount += 1
                                                     lastCapturedPath = photoFile.absolutePath
                                                     isCapturing = false
                                                     onPhotoCaptured(photoFile.absolutePath)
@@ -354,15 +373,16 @@ fun InAppCameraScreen(
                             )
                         }
 
-                        // Right: Prominent Done button once at least 1 photo is captured
+                        // Right: Full-width Done button without text clipping
                         Box(
-                            modifier = Modifier.width(104.dp),
+                            modifier = Modifier.weight(1f),
                             contentAlignment = Alignment.CenterEnd
                         ) {
-                            if (onDoneClick != null && capturedCount > 0) {
+                            if (onDoneClick != null && totalCaptured > 0) {
                                 Button(
                                     onClick = onDoneClick,
-                                    enabled = !isCapturing
+                                    enabled = !isCapturing,
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Outlined.Check,
@@ -370,7 +390,11 @@ fun InAppCameraScreen(
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("Done ($capturedCount)")
+                                    Text(
+                                        text = "Done ($totalCaptured)",
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
                                 }
                             }
                         }

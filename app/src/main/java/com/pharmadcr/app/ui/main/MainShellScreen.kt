@@ -106,14 +106,14 @@ fun MainShellScreen(
     val tourPlans by syncViewModel.tourPlans.collectAsState()
     val allDoctors by visitViewModel.doctors.collectAsState()
     val calledDoctorIdsToday by visitViewModel.calledDoctorIdsToday.collectAsState()
-    // val draftPrescriptions by prescriptionViewModel.draftPrescriptions.collectAsState()
-    // val capturedInSessionCount by prescriptionViewModel.capturedInSessionCount.collectAsState()
+    val draftPrescriptions by prescriptionViewModel.draftPrescriptions.collectAsState()
+    val capturedInSessionCount by prescriptionViewModel.capturedInSessionCount.collectAsState()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
     fun openBatchPrescriptionCamera(doctor: DoctorEntity?) {
-        // prescriptionViewModel.startCaptureSession(doctor)
+        prescriptionViewModel.startCaptureSession(doctor)
         showBatchCamera = true
     }
 
@@ -122,9 +122,9 @@ fun MainShellScreen(
         InAppCameraScreen(
             title = "Capture Prescription",
             hintText = "Capture one or multiple prescriptions, then tap Done",
-            capturedCount = 0, // capturedInSessionCount,
+            capturedCount = capturedInSessionCount,
             onPhotoCaptured = { path ->
-                // prescriptionViewModel.onPhotoCapturedInSession(path)
+                prescriptionViewModel.onPhotoCapturedInSession(path)
             },
             onDoneClick = {
                 showBatchCamera = false
@@ -132,9 +132,9 @@ fun MainShellScreen(
             },
             onCloseClick = {
                 showBatchCamera = false
-                // if (capturedInSessionCount > 0) {
-                //     showDraftPrescriptions = true
-                // }
+                if (capturedInSessionCount > 0) {
+                    showDraftPrescriptions = true
+                }
             }
         )
         return
@@ -142,7 +142,6 @@ fun MainShellScreen(
 
     // 2. Draft Prescriptions List & Zoom + Medicine Search Tagging Screen
     if (showDraftPrescriptions) {
-        /*
         DraftPrescriptionsScreen(
             prescriptionViewModel = prescriptionViewModel,
             onCaptureMoreClick = {
@@ -156,7 +155,6 @@ fun MainShellScreen(
                 }
             }
         )
-        */
         return
     }
 
@@ -263,7 +261,7 @@ fun MainShellScreen(
                     summary = summary,
                     tourPlans = tourPlans,
                     calledDoctorIdsToday = calledDoctorIdsToday,
-                    draftPrescriptionCount = 0, // draftPrescriptions.size,
+                    draftPrescriptionCount = draftPrescriptions.size,
                     onCapturePrescriptionClick = { openBatchPrescriptionCamera(null) },
                     onOpenDraftPrescriptionsClick = { showDraftPrescriptions = true },
                     onTourPlanClick = { plan ->
