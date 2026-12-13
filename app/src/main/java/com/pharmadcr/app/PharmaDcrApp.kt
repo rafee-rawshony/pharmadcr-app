@@ -6,6 +6,7 @@ import com.pharmadcr.app.data.local.db.PharmaDcrDatabase
 import com.pharmadcr.app.data.remote.PharmaDcrApi
 import com.pharmadcr.app.data.remote.RetrofitClient
 import com.pharmadcr.app.data.repository.SyncRepository
+import com.pharmadcr.app.data.repository.VisitRepository
 
 // Application entry point that keeps shared instances alive across screens
 class PharmaDcrApp : Application() {
@@ -22,6 +23,9 @@ class PharmaDcrApp : Application() {
     lateinit var syncRepository: SyncRepository
         private set
 
+    lateinit var visitRepository: VisitRepository
+        private set
+
     override fun onCreate() {
         super.onCreate()
         sessionManager = SessionManager(applicationContext)
@@ -31,6 +35,13 @@ class PharmaDcrApp : Application() {
             api = api,
             masterDataDao = database.masterDataDao(),
             pendingSyncDao = database.pendingSyncDao()
+        )
+        visitRepository = VisitRepository(
+            api = api,
+            masterDataDao = database.masterDataDao(),
+            pendingSyncDao = database.pendingSyncDao(),
+            syncRepository = syncRepository,
+            appContext = applicationContext
         )
     }
 }

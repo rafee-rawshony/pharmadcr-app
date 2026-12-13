@@ -24,8 +24,10 @@ class AutoSyncWorker(
             return Result.success()
         }
 
-        val syncResult = app.syncRepository.syncMasterData()
-        return if (syncResult.isSuccess) Result.success() else Result.retry()
+        val visitsUploaded = app.visitRepository.uploadPendingVisits()
+        val masterSynced = app.syncRepository.syncMasterData().isSuccess
+
+        return if (visitsUploaded && masterSynced) Result.success() else Result.retry()
     }
 }
 

@@ -22,6 +22,9 @@ interface PendingSyncDao {
     @Query("UPDATE pending_visits SET syncStatus = :status WHERE clientUuid = :uuid")
     suspend fun updateVisitSyncStatus(uuid: String, status: String)
 
+    @Query("SELECT * FROM pending_visits ORDER BY createdAt DESC")
+    fun observeAllVisits(): Flow<List<PendingVisitEntity>>
+
     // Prescriptions
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPendingPrescription(item: PendingPrescriptionEntity)

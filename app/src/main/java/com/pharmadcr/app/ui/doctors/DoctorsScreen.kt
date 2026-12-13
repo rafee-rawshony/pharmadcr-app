@@ -1,7 +1,5 @@
 package com.pharmadcr.app.ui.doctors
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,7 +20,6 @@ import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.MedicalServices
-import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -33,7 +30,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -45,7 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -68,7 +64,7 @@ fun DoctorsScreen(
     ) {
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Instant search box
+        // Instant search box for assigned doctors and chambers
         OutlinedTextField(
             value = searchQuery,
             onValueChange = doctorsViewModel::onSearchQueryChange,
@@ -88,7 +84,7 @@ fun DoctorsScreen(
         Spacer(modifier = Modifier.height(10.dp))
 
         Text(
-            text = "${doctors.size} doctor(s) found",
+            text = "${doctors.size} assigned doctor(s)",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -121,7 +117,7 @@ fun DoctorsScreen(
         }
     }
 
-    // Bottom sheet showing full chamber info when a doctor is tapped
+    // Bottom sheet showing chamber details before starting GPS-verified visit
     val activeDoctor = selectedDoctor
     if (activeDoctor != null) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -173,14 +169,13 @@ private fun DoctorListItem(
                     Spacer(modifier = Modifier.width(8.dp))
                     Icon(
                         imageVector = Icons.Outlined.LocationOn,
-                        contentDescription = "GPS Pinned",
+                        contentDescription = "Chamber GPS Pinned",
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(18.dp)
                     )
                 }
             }
 
-            // Degree and specialty line
             val subtitle = listOfNotNull(
                 doctor.degree?.takeIf { it.isNotBlank() },
                 doctor.specialty?.takeIf { it.isNotBlank() }
@@ -212,7 +207,6 @@ private fun DoctorDetailSheetContent(
     doctor: DoctorEntity,
     onStartVisitClick: () -> Unit
 ) {
-    val context = LocalContext.current
     val hasGps = doctor.chamberLat != null && doctor.chamberLng != null
 
     Column(
@@ -237,7 +231,7 @@ private fun DoctorDetailSheetContent(
             }
             AssistChip(
                 onClick = {},
-                label = { Text(if (hasGps) "GPS Verified" else "No GPS Pin") }
+                label = { Text(if (hasGps) "Chamber GPS Ready" else "No GPS Pin") }
             )
         }
 
@@ -250,46 +244,28 @@ private fun DoctorDetailSheetContent(
             DetailInfoRow(Icons.Outlined.Badge, "BMDC Reg No", doctor.bmdcRegNo)
         }
         if (!doctor.chamberAddress.isNullOrBlank()) {
-            DetailInfoRow(Icons.Outlined.LocationOn, "Chamber", doctor.chamberAddress)
-        }
-        if (!doctor.phone.isNullOrBlank()) {
-            DetailInfoRow(Icons.Outlined.Phone, "Phone", doctor.phone)
+            DetailInfoRow(Icons.Outlined.LocationOn, "Chamber Address", doctor.chamberAddress)
         }
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        // Direct action to verify GPS at chamber and log the Doctor Call
+        Button(
+            onClick = onStartVisitClick,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
         ) {
-            if (!doctor.phone.isNullOrBlank()) {
-                OutlinedButton(
-                    onClick = {
-                        // Opens phone dialer without requiring direct call permission
-                        val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${doctor.phone}"))
-                        context.startActivity(intent)
-                    },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Outlined.Phone, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Call")
-                }
-            }
-
-            Button(
-                onClick = onStartVisitClick,
-                modifier = Modifier.weight(1f)
-            ) {
-                Text("Log Visit")
-            }
+            Icon(Icons.Outlined.LocationOn, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Start Doctor Call (GPS Verify)")
         }
     }
 }
 
 @Composable
 private fun DetailInfoRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     label: String,
     value: String
 ) {

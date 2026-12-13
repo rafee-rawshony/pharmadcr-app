@@ -8,7 +8,10 @@ import androidx.room.PrimaryKey
 data class PendingVisitEntity(
     @PrimaryKey val clientUuid: String,
     val doctorId: Int,
+    val doctorName: String = "",
+    val planId: Int? = null,
     val visitDate: String,
+    val checkInTime: String? = null,
     val notes: String? = null,
     val latitude: Double? = null,
     val longitude: Double? = null,

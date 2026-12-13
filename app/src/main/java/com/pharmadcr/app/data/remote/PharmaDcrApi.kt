@@ -6,6 +6,8 @@ import com.pharmadcr.app.data.remote.dto.HealthResponse
 import com.pharmadcr.app.data.remote.dto.LoginRequest
 import com.pharmadcr.app.data.remote.dto.LoginResponse
 import com.pharmadcr.app.data.remote.dto.MasterDataResponse
+import com.pharmadcr.app.data.remote.dto.VisitSyncRequest
+import com.pharmadcr.app.data.remote.dto.VisitSyncResponse
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.GET
@@ -32,4 +34,10 @@ interface PharmaDcrApi {
     // Downloads doctors, products, stocks, gifts, tour plan, and tasks for offline use
     @GET("sync/master-data")
     suspend fun getMasterData(): Response<MasterDataResponse>
+
+    // Uploads live or queued doctor call visits to backend
+    @POST("sync/visits")
+    suspend fun syncVisits(
+        @Body request: VisitSyncRequest
+    ): Response<VisitSyncResponse>
 }

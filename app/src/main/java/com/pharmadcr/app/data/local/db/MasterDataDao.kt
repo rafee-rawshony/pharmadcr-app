@@ -64,6 +64,8 @@ interface MasterDataDao {
     @Query("DELETE FROM doctor_tasks")
     suspend fun clearDoctorTasks()
 
+    @Query("UPDATE tour_plans SET status = :status WHERE planId = :planId")
+    suspend fun updateTourPlanStatus(planId: Int, status: String)
     // Replaces all cached master tables together so partial data is never shown
     @Transaction
     suspend fun replaceAllMasterData(
