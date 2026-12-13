@@ -11,6 +11,7 @@ import com.pharmadcr.app.ui.doctors.DoctorsViewModel
 import com.pharmadcr.app.ui.navigation.AppNavigation
 import com.pharmadcr.app.ui.sync.SyncViewModel
 import com.pharmadcr.app.ui.theme.PharmaDCRTheme
+import com.pharmadcr.app.ui.visits.VisitViewModel
 
 class MainActivity : ComponentActivity() {
 
@@ -38,11 +39,19 @@ class MainActivity : ComponentActivity() {
                 val doctorsViewModel: DoctorsViewModel = viewModel(
                     factory = DoctorsViewModel.Factory(app.syncRepository)
                 )
+                val visitViewModel: VisitViewModel = viewModel(
+                    factory = VisitViewModel.Factory(
+                        syncRepository = app.syncRepository,
+                        visitRepository = app.visitRepository,
+                        appContext = app.applicationContext
+                    )
+                )
 
                 AppNavigation(
                     authViewModel = authViewModel,
                     syncViewModel = syncViewModel,
-                    doctorsViewModel = doctorsViewModel
+                    doctorsViewModel = doctorsViewModel,
+                    visitViewModel = visitViewModel
                 )
             }
         }

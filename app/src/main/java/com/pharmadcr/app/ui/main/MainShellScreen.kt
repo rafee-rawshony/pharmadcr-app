@@ -1,5 +1,6 @@
 package com.pharmadcr.app.ui.main
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,11 +46,15 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.pharmadcr.app.data.local.UserSession
+import com.pharmadcr.app.data.local.db.DoctorEntity
 import com.pharmadcr.app.data.local.db.TourPlanEntity
 import com.pharmadcr.app.ui.doctors.DoctorsScreen
 import com.pharmadcr.app.ui.doctors.DoctorsViewModel
 import com.pharmadcr.app.ui.sync.DashboardSummary
 import com.pharmadcr.app.ui.sync.SyncViewModel
+import com.pharmadcr.app.ui.visits.DoctorCallScreen
+import com.pharmadcr.app.ui.visits.VisitViewModel
+import com.pharmadcr.app.ui.visits.VisitsScreen
 import kotlinx.coroutines.launch
 
 private enum class MainTab(val label: String, val icon: ImageVector) {
@@ -59,20 +64,49 @@ private enum class MainTab(val label: String, val icon: ImageVector) {
     PROFILE("Profile", Icons.Outlined.Person)
 }
 
+private data class ActiveCallTarget(
+    val doctor: DoctorEntity,
+    val planId: Int? = null
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainShellScreen(
     session: UserSession,
     syncViewModel: SyncViewModel,
     doctorsViewModel: DoctorsViewModel,
+    visitViewModel: VisitViewModel,
     onLogoutClick: () -> Unit
 ) {
     var currentTab by rememberSaveable { mutableStateOf(MainTab.HOME) }
+    var activeCall by remember { mutableStateOf<ActiveCallTarget?>(null) }
+
     val summary by syncViewModel.dashboardSummary.collectAsState()
     val tourPlans by syncViewModel.tourPlans.collectAsState()
+    val allDoctors by visitViewModel.doctors.collectAsState()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
+    // Full-screen GPS-verified Doctor Call form when a doctor is selected
+    val target = activeCall
+    if (target != null) {
+        DoctorCallScreen(
+            doctor = target.doctor,
+            planId = target.planId,
+            visitViewModel = visitViewModel,
+            onBackClick = { activeCall = null },
+            onCallCompleted = {
+                val docName = target.doctor.fullName
+                activeCall = null
+                currentTab = MainTab.VISITS
+                scope.launch {
+                    snackbarHostState.showSnackbar("Doctor call saved for $docName")
+                }
+            }
+        )
+        return
+    }
 
     Scaffold(
         topBar = {
@@ -109,20 +143,30 @@ fun MainShellScreen(
                 MainTab.HOME -> HomeTabContent(
                     session = session,
                     summary = summary,
-                    tourPlans = tourPlans
+                    tourPlans = tourPlans,
+                    onTourPlanClick = { plan ->
+                        // Find full doctor chamber info for this scheduled plan
+                        val matchedDoctor = allDoctors.find { it.doctorId == plan.doctorId }
+                            ?: DoctorEntity(
+                                doctorId = plan.doctorId,
+                                fullName = plan.doctorName ?: "Doctor #${plan.doctorId}"
+                            )
+                        activeCall = ActiveCallTarget(doctor = matchedDoctor, planId = plan.planId)
+                    }
                 )
 
                 MainTab.DOCTORS -> DoctorsScreen(
                     doctorsViewModel = doctorsViewModel,
                     onStartVisitClick = { doctor ->
-                        // Will open Visit Entry screen directly in the next step
-                        scope.launch {
-                            snackbarHostState.showSnackbar("Selected ${doctor.fullName} for visit")
-                        }
+                        // Link to today's tour plan automatically if scheduled
+                        val matchingPlanId = tourPlans
+                            .firstOrNull { it.doctorId == doctor.doctorId && !it.status.equals("COMPLETED", true) }
+                            ?.planId
+                        activeCall = ActiveCallTarget(doctor = doctor, planId = matchingPlanId)
                     }
                 )
 
-                MainTab.VISITS -> VisitsPlaceholderTab()
+                MainTab.VISITS -> VisitsScreen(visitViewModel = visitViewModel)
 
                 MainTab.PROFILE -> ProfileTabContent(
                     session = session,
@@ -137,7 +181,8 @@ fun MainShellScreen(
 private fun HomeTabContent(
     session: UserSession,
     summary: DashboardSummary,
-    tourPlans: List<TourPlanEntity>
+    tourPlans: List<TourPlanEntity>,
+    onTourPlanClick: (TourPlanEntity) -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -205,7 +250,7 @@ private fun HomeTabContent(
             StatCard("Tasks", summary.taskCount, Modifier.weight(1f))
         }
 
-        // Today's Tour Plan list
+        // Manager-assigned tour plan for today (tap any doctor to start GPS call)
         Text(
             text = "Today's Tour Plan",
             style = MaterialTheme.typography.titleMedium,
@@ -223,7 +268,12 @@ private fun HomeTabContent(
             }
         } else {
             tourPlans.forEach { plan ->
-                Card(modifier = Modifier.fillMaxWidth()) {
+                val isCompleted = plan.status.equals("COMPLETED", ignoreCase = true)
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = !isCompleted) { onTourPlanClick(plan) }
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -237,13 +287,11 @@ private fun HomeTabContent(
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold
                             )
-                            if (plan.planDate.isNotBlank()) {
-                                Text(
-                                    text = plan.planDate,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            Text(
+                                text = if (isCompleted) "Visit completed" else "Tap to start GPS chamber call",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                         AssistChip(
                             onClick = {},
@@ -277,32 +325,6 @@ private fun StatCard(
             )
             Text(
                 text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
-@Composable
-private fun VisitsPlaceholderTab() {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = "Daily Call Visits",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = "Chamber visit logs and GPS verification will appear here.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
