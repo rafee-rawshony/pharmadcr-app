@@ -21,9 +21,12 @@ import androidx.compose.material.icons.outlined.FactCheck
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LocalHospital
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -35,6 +38,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -52,11 +56,12 @@ import androidx.compose.ui.unit.dp
 import com.pharmadcr.app.data.local.UserSession
 import com.pharmadcr.app.data.local.db.DoctorEntity
 import com.pharmadcr.app.data.local.db.TourPlanEntity
+import com.pharmadcr.app.ui.camera.InAppCameraScreen
 import com.pharmadcr.app.ui.doctors.AddDoctorScreen
 import com.pharmadcr.app.ui.doctors.AddDoctorViewModel
 import com.pharmadcr.app.ui.doctors.DoctorsScreen
 import com.pharmadcr.app.ui.doctors.DoctorsViewModel
-import com.pharmadcr.app.ui.prescriptions.PrescriptionCaptureScreen
+import com.pharmadcr.app.ui.prescriptions.DraftPrescriptionsScreen
 import com.pharmadcr.app.ui.prescriptions.PrescriptionViewModel
 import com.pharmadcr.app.ui.sync.DashboardSummary
 import com.pharmadcr.app.ui.sync.SyncViewModel
@@ -91,36 +96,71 @@ fun MainShellScreen(
     var currentTab by rememberSaveable { mutableStateOf(MainTab.HOME) }
     var activeCall by remember { mutableStateOf<ActiveCallTarget?>(null) }
     var showAddDoctor by rememberSaveable { mutableStateOf(false) }
-    var showPrescriptionCapture by rememberSaveable { mutableStateOf(false) }
-    var prescriptionDoctor by remember { mutableStateOf<DoctorEntity?>(null) }
+
+    // Batch prescription camera & draft tagging states
+    var showBatchCamera by rememberSaveable { mutableStateOf(false) }
+    var showDraftPrescriptions by rememberSaveable { mutableStateOf(false) }
+    var postCallDoctorPrompt by remember { mutableStateOf<DoctorEntity?>(null) }
 
     val summary by syncViewModel.dashboardSummary.collectAsState()
     val tourPlans by syncViewModel.tourPlans.collectAsState()
     val allDoctors by visitViewModel.doctors.collectAsState()
     val calledDoctorIdsToday by visitViewModel.calledDoctorIdsToday.collectAsState()
+    // val draftPrescriptions by prescriptionViewModel.draftPrescriptions.collectAsState()
+    // val capturedInSessionCount by prescriptionViewModel.capturedInSessionCount.collectAsState()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
-    if (showPrescriptionCapture) {
-        PrescriptionCaptureScreen(
-            preselectedDoctor = prescriptionDoctor,
-            prescriptionViewModel = prescriptionViewModel,
-            onBackClick = {
-                showPrescriptionCapture = false
-                prescriptionDoctor = null
+    fun openBatchPrescriptionCamera(doctor: DoctorEntity?) {
+        // prescriptionViewModel.startCaptureSession(doctor)
+        showBatchCamera = true
+    }
+
+    // 1. Multi-shot In-App Camera for Prescriptions (works with or without a selected doctor)
+    if (showBatchCamera) {
+        InAppCameraScreen(
+            title = "Capture Prescription",
+            hintText = "Capture one or multiple prescriptions, then tap Done",
+            capturedCount = 0, // capturedInSessionCount,
+            onPhotoCaptured = { path ->
+                // prescriptionViewModel.onPhotoCapturedInSession(path)
             },
-            onPrescriptionSubmitted = { message ->
-                showPrescriptionCapture = false
-                prescriptionDoctor = null
-                scope.launch {
-                    snackbarHostState.showSnackbar(message)
-                }
+            onDoneClick = {
+                showBatchCamera = false
+                showDraftPrescriptions = true
+            },
+            onCloseClick = {
+                showBatchCamera = false
+                // if (capturedInSessionCount > 0) {
+                //     showDraftPrescriptions = true
+                // }
             }
         )
         return
     }
 
+    // 2. Draft Prescriptions List & Zoom + Medicine Search Tagging Screen
+    if (showDraftPrescriptions) {
+        /*
+        DraftPrescriptionsScreen(
+            prescriptionViewModel = prescriptionViewModel,
+            onCaptureMoreClick = {
+                showDraftPrescriptions = false
+                openBatchPrescriptionCamera(null)
+            },
+            onBackClick = { showDraftPrescriptions = false },
+            onDraftSubmitted = { message ->
+                scope.launch {
+                    snackbarHostState.showSnackbar(message)
+                }
+            }
+        )
+        */
+        return
+    }
+
+    // 3. Add New Doctor Screen
     if (showAddDoctor) {
         AddDoctorScreen(
             addDoctorViewModel = addDoctorViewModel,
@@ -135,6 +175,7 @@ fun MainShellScreen(
         return
     }
 
+    // 4. GPS-Verified Doctor Call Screen
     val target = activeCall
     if (target != null) {
         DoctorCallScreen(
@@ -143,15 +184,46 @@ fun MainShellScreen(
             visitViewModel = visitViewModel,
             onBackClick = { activeCall = null },
             onCallCompleted = {
-                val docName = target.doctor.fullName
+                val completedDoctor = target.doctor
                 activeCall = null
                 currentTab = MainTab.VISITS
+                postCallDoctorPrompt = completedDoctor
                 scope.launch {
-                    snackbarHostState.showSnackbar("Doctor call saved for $docName")
+                    snackbarHostState.showSnackbar("Doctor call saved for ${completedDoctor.fullName}")
                 }
             }
         )
         return
+    }
+
+    // Prompt right after completing a Doctor Call to capture prescriptions immediately
+    val promptDoctor = postCallDoctorPrompt
+    if (promptDoctor != null) {
+        AlertDialog(
+            onDismissRequest = { postCallDoctorPrompt = null },
+            title = { Text("Capture Prescriptions?") },
+            text = {
+                Text(
+                    "Do you want to capture prescriptions for ${promptDoctor.fullName} now? " +
+                        "You can take multiple photos and tag medicines later."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        postCallDoctorPrompt = null
+                        openBatchPrescriptionCamera(promptDoctor)
+                    }
+                ) {
+                    Text("Capture Now")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { postCallDoctorPrompt = null }) {
+                    Text("Later")
+                }
+            }
+        )
     }
 
     Scaffold(
@@ -191,17 +263,22 @@ fun MainShellScreen(
                     summary = summary,
                     tourPlans = tourPlans,
                     calledDoctorIdsToday = calledDoctorIdsToday,
-                    onCapturePrescriptionClick = {
-                        prescriptionDoctor = null
-                        showPrescriptionCapture = true
-                    },
+                    draftPrescriptionCount = 0, // draftPrescriptions.size,
+                    onCapturePrescriptionClick = { openBatchPrescriptionCamera(null) },
+                    onOpenDraftPrescriptionsClick = { showDraftPrescriptions = true },
                     onTourPlanClick = { plan ->
-                        val matchedDoctor = allDoctors.find { it.doctorId == plan.doctorId }
-                            ?: DoctorEntity(
-                                doctorId = plan.doctorId,
-                                fullName = plan.doctorName ?: "Doctor #${plan.doctorId}"
-                            )
-                        activeCall = ActiveCallTarget(doctor = matchedDoctor, planId = plan.planId)
+                        if (calledDoctorIdsToday.contains(plan.doctorId)) {
+                            scope.launch {
+                                snackbarHostState.showSnackbar("You have already called this doctor today.")
+                            }
+                        } else {
+                            val matchedDoctor = allDoctors.find { it.doctorId == plan.doctorId }
+                                ?: DoctorEntity(
+                                    doctorId = plan.doctorId,
+                                    fullName = plan.doctorName ?: "Doctor #${plan.doctorId}"
+                                )
+                            activeCall = ActiveCallTarget(doctor = matchedDoctor, planId = plan.planId)
+                        }
                     }
                 )
 
@@ -215,8 +292,7 @@ fun MainShellScreen(
                         activeCall = ActiveCallTarget(doctor = doctor, planId = matchingPlanId)
                     },
                     onCapturePrescriptionClick = { doctor ->
-                        prescriptionDoctor = doctor
-                        showPrescriptionCapture = true
+                        openBatchPrescriptionCamera(doctor)
                     },
                     onAddDoctorClick = { showAddDoctor = true }
                 )
@@ -238,7 +314,9 @@ private fun HomeTabContent(
     summary: DashboardSummary,
     tourPlans: List<TourPlanEntity>,
     calledDoctorIdsToday: Set<Int>,
+    draftPrescriptionCount: Int,
     onCapturePrescriptionClick: () -> Unit,
+    onOpenDraftPrescriptionsClick: () -> Unit,
     onTourPlanClick: (TourPlanEntity) -> Unit
 ) {
     Column(
@@ -277,7 +355,7 @@ private fun HomeTabContent(
             }
         }
 
-        // Quick Action: Capture Prescription
+        // Quick Action: Capture Prescriptions immediately without selecting a doctor first
         OutlinedButton(
             onClick = onCapturePrescriptionClick,
             modifier = Modifier
@@ -287,6 +365,43 @@ private fun HomeTabContent(
             Icon(Icons.Outlined.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
             Text("Capture Prescription")
+        }
+
+        // Banner for unsubmitted Draft Prescriptions ready to tag in free time
+        if (draftPrescriptionCount > 0) {
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenDraftPrescriptionsClick)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.PhotoLibrary,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Draft Prescriptions ($draftPrescriptionCount)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Tap to zoom, assign doctor & tag medicines",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
         }
 
         Text(
@@ -336,8 +451,8 @@ private fun HomeTabContent(
             }
         } else {
             tourPlans.forEach { plan ->
-                val isCalledToday = calledDoctorIdsToday.contains(plan.doctorId)
-                val isCompleted = plan.status.equals("COMPLETED", ignoreCase = true) || isCalledToday
+                val isCompleted = plan.status.equals("COMPLETED", ignoreCase = true) ||
+                    calledDoctorIdsToday.contains(plan.doctorId)
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -357,14 +472,14 @@ private fun HomeTabContent(
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = if (isCompleted) "Visit completed" else "Tap to start GPS chamber call",
+                                text = if (isCompleted) "Called today" else "Tap to start GPS chamber call",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         AssistChip(
                             onClick = {},
-                            label = { Text(if (isCalledToday) "Called Today" else plan.status) }
+                            label = { Text(if (isCompleted) "COMPLETED" else plan.status) }
                         )
                     }
                 }

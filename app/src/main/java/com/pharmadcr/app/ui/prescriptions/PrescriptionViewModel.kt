@@ -15,17 +15,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.io.File
 
-data class PrescriptionUiState(
+data class DraftTaggingUiState(
+    val editingDraft: PendingPrescriptionEntity? = null,
     val selectedDoctor: DoctorEntity? = null,
-    val photoPath: String? = null,
     val selectedProductIds: Set<Int> = emptySet(),
     val notes: String = "",
-    val gpsReading: GpsReading? = null,
     val isSubmitting: Boolean = false,
     val errorMessage: String? = null
 )
@@ -36,41 +35,127 @@ class PrescriptionViewModel(
     private val appContext: Context
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(PrescriptionUiState())
-    val uiState: StateFlow<PrescriptionUiState> = _uiState.asStateFlow()
+    // Batch camera session state
+    private val _captureDoctor = MutableStateFlow<DoctorEntity?>(null)
+    val captureDoctor: StateFlow<DoctorEntity?> = _captureDoctor.asStateFlow()
 
-    val doctors: StateFlow<List<DoctorEntity>> = syncRepository.doctorsFlow
+    private val _capturedInSessionCount = MutableStateFlow(0)
+    val capturedInSessionCount: StateFlow<Int> = _capturedInSessionCount.asStateFlow()
+
+    private var sessionGps: GpsReading? = null
+
+    // Search queries for 500+ medicines and doctor list
+    private val _doctorSearchQuery = MutableStateFlow("")
+    val doctorSearchQuery: StateFlow<String> = _doctorSearchQuery.asStateFlow()
+
+    private val _productSearchQuery = MutableStateFlow("")
+    val productSearchQuery: StateFlow<String> = _productSearchQuery.asStateFlow()
+
+    private val _taggingState = MutableStateFlow(DraftTaggingUiState())
+    val taggingState: StateFlow<DraftTaggingUiState> = _taggingState.asStateFlow()
+
+    val allDoctors: StateFlow<List<DoctorEntity>> = syncRepository.doctorsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val products: StateFlow<List<ProductEntity>> = syncRepository.productsFlow
+    val filteredDoctors: StateFlow<List<DoctorEntity>> = combine(
+        syncRepository.doctorsFlow,
+        _doctorSearchQuery
+    ) { docs, query ->
+        val clean = query.trim()
+        if (clean.isEmpty()) {
+            docs
+        } else {
+            docs.filter { doc ->
+                doc.fullName.contains(clean, ignoreCase = true) ||
+                    (doc.specialty?.contains(clean, ignoreCase = true) == true) ||
+                    (doc.chamberAddress?.contains(clean, ignoreCase = true) == true)
+            }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val allProducts: StateFlow<List<ProductEntity>> = syncRepository.productsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val prescriptions: StateFlow<List<PendingPrescriptionEntity>> =
-        prescriptionRepository.allPrescriptionsFlow
+    val filteredProducts: StateFlow<List<ProductEntity>> = combine(
+        syncRepository.productsFlow,
+        _productSearchQuery
+    ) { products, query ->
+        val clean = query.trim()
+        if (clean.isEmpty()) {
+            products
+        } else {
+            products.filter { product ->
+                product.brandName.contains(clean, ignoreCase = true) ||
+                    (product.genericName?.contains(clean, ignoreCase = true) == true) ||
+                    (product.strength?.contains(clean, ignoreCase = true) == true)
+            }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val draftPrescriptions: StateFlow<List<PendingPrescriptionEntity>> =
+        prescriptionRepository.draftPrescriptionsFlow
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    fun startNewCapture(preselectedDoctor: DoctorEntity?) {
-        _uiState.value.photoPath?.let { path ->
-            runCatching { File(path).delete() }
+    // Starts a multi-photo capture session (with doctor if coming from Doctor Call, or null from Home)
+    fun startCaptureSession(preselectedDoctor: DoctorEntity?) {
+        _captureDoctor.value = preselectedDoctor
+        _capturedInSessionCount.value = 0
+        viewModelScope.launch {
+            sessionGps = LocationHelper.getCurrentLocation(appContext)
         }
-        _uiState.value = PrescriptionUiState(selectedDoctor = preselectedDoctor)
-        captureOptionalGps()
     }
 
-    fun selectDoctor(doctor: DoctorEntity) {
-        _uiState.update { it.copy(selectedDoctor = doctor, errorMessage = null) }
-    }
-
-    fun onPhotoCaptured(newPath: String) {
-        val oldPath = _uiState.value.photoPath
-        if (oldPath != null && oldPath != newPath) {
-            runCatching { File(oldPath).delete() }
+    // Saves each shutter shot immediately as a local DRAFT so MPO can capture many prescriptions fast
+    fun onPhotoCapturedInSession(photoPath: String) {
+        val doc = _captureDoctor.value
+        _capturedInSessionCount.update { it + 1 }
+        viewModelScope.launch {
+            prescriptionRepository.saveDraftPrescription(
+                doctorId = doc?.doctorId,
+                doctorName = doc?.fullName,
+                photoPath = photoPath,
+                latitude = sessionGps?.latitude,
+                longitude = sessionGps?.longitude
+            )
         }
-        _uiState.update { it.copy(photoPath = newPath, errorMessage = null) }
     }
 
-    fun toggleProduct(productId: Int) {
-        _uiState.update { state ->
+    // Opens a saved DRAFT prescription so MPO can zoom, pick doctor, search medicines & submit
+    fun openDraftForTagging(draft: PendingPrescriptionEntity) {
+        val matchedDoctor = if (draft.doctorId > 0) {
+            allDoctors.value.find { it.doctorId == draft.doctorId }
+                ?: DoctorEntity(doctorId = draft.doctorId, fullName = draft.doctorName)
+        } else {
+            null
+        }
+        _doctorSearchQuery.value = ""
+        _productSearchQuery.value = ""
+        _taggingState.value = DraftTaggingUiState(
+            editingDraft = draft,
+            selectedDoctor = matchedDoctor,
+            selectedProductIds = emptySet(),
+            notes = draft.notes.orEmpty()
+        )
+    }
+
+    fun closeDraftTagging() {
+        _taggingState.value = DraftTaggingUiState()
+    }
+
+    fun onDoctorSearchQueryChange(query: String) {
+        _doctorSearchQuery.value = query
+    }
+
+    fun onProductSearchQueryChange(query: String) {
+        _productSearchQuery.value = query
+    }
+
+    fun selectDoctorForDraft(doctor: DoctorEntity) {
+        _taggingState.update { it.copy(selectedDoctor = doctor, errorMessage = null) }
+    }
+
+    fun toggleProductForDraft(productId: Int) {
+        _taggingState.update { state ->
             val updated = state.selectedProductIds.toMutableSet()
             if (!updated.add(productId)) {
                 updated.remove(productId)
@@ -80,56 +165,53 @@ class PrescriptionViewModel(
     }
 
     fun onNotesChange(value: String) {
-        _uiState.update { it.copy(notes = value) }
+        _taggingState.update { it.copy(notes = value) }
     }
 
-    private fun captureOptionalGps() {
+    fun deleteDraft(draft: PendingPrescriptionEntity) {
         viewModelScope.launch {
-            val reading = LocationHelper.getCurrentLocation(appContext)
-            if (reading != null) {
-                _uiState.update { it.copy(gpsReading = reading) }
+            prescriptionRepository.deleteDraftPrescription(draft)
+            if (_taggingState.value.editingDraft?.clientUuid == draft.clientUuid) {
+                closeDraftTagging()
             }
         }
     }
 
-    fun submitPrescription(onSuccess: (String) -> Unit) {
-        val s = _uiState.value
+    fun submitEditingDraft(onSuccess: (String) -> Unit) {
+        val s = _taggingState.value
+        val draft = s.editingDraft ?: return
         val doctor = s.selectedDoctor
-        val photo = s.photoPath
 
         val validationError = when {
-            doctor == null -> "Please select a doctor."
-            photo.isNullOrBlank() -> "Please capture a prescription photo."
-            s.selectedProductIds.isEmpty() -> "Please select at least one prescribed product."
+            doctor == null || doctor.doctorId <= 0 -> "Please select a doctor for this prescription."
+            s.selectedProductIds.isEmpty() -> "Please search and select at least one medicine."
             else -> null
         }
 
         if (validationError != null) {
-            _uiState.update { it.copy(errorMessage = validationError) }
+            _taggingState.update { it.copy(errorMessage = validationError) }
             return
         }
 
         viewModelScope.launch {
-            _uiState.update { it.copy(isSubmitting = true, errorMessage = null) }
+            _taggingState.update { it.copy(isSubmitting = true, errorMessage = null) }
 
-            val result = prescriptionRepository.submitPrescription(
+            val result = prescriptionRepository.submitDraftPrescription(
+                clientUuid = draft.clientUuid,
                 doctorId = doctor!!.doctorId,
                 doctorName = doctor.fullName,
-                photoPath = photo!!,
                 productIds = s.selectedProductIds.toList(),
-                notes = s.notes,
-                latitude = s.gpsReading?.latitude,
-                longitude = s.gpsReading?.longitude
+                notes = s.notes
             )
 
             if (result.isSuccess) {
-                _uiState.value = PrescriptionUiState()
-                onSuccess(result.getOrDefault("Prescription saved"))
+                _taggingState.value = DraftTaggingUiState()
+                onSuccess(result.getOrDefault("Prescription submitted"))
             } else {
-                _uiState.update {
+                _taggingState.update {
                     it.copy(
                         isSubmitting = false,
-                        errorMessage = result.exceptionOrNull()?.message ?: "Could not save prescription"
+                        errorMessage = result.exceptionOrNull()?.message ?: "Could not submit prescription"
                     )
                 }
             }

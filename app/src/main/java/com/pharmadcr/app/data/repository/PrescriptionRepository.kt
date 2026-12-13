@@ -16,7 +16,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 
-// Saves prescription captures locally first, then uploads image + record silently
+// Manages quick draft photo captures and silent online/offline prescription uploads
 class PrescriptionRepository(
     private val api: PharmaDcrApi,
     private val pendingSyncDao: PendingSyncDao,
@@ -26,45 +26,68 @@ class PrescriptionRepository(
     private val gson = Gson()
     private val productListType = object : TypeToken<List<PrescriptionProductItemDto>>() {}.type
 
-    val allPrescriptionsFlow: Flow<List<PendingPrescriptionEntity>> =
-        pendingSyncDao.observeAllPrescriptions()
+    val draftPrescriptionsFlow: Flow<List<PendingPrescriptionEntity>> =
+        pendingSyncDao.observeDraftPrescriptions()
 
-    suspend fun submitPrescription(
-        doctorId: Int,
-        doctorName: String,
+    val submittedPrescriptionsFlow: Flow<List<PendingPrescriptionEntity>> =
+        pendingSyncDao.observeSubmittedPrescriptions()
+
+    // Saves a newly captured prescription photo immediately as a local DRAFT
+    suspend fun saveDraftPrescription(
+        doctorId: Int?,
+        doctorName: String?,
         photoPath: String,
-        productIds: List<Int>,
-        notes: String?,
         latitude: Double?,
         longitude: Double?
-    ): Result<String> {
+    ) {
         val captureDate = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
-        val items = productIds.distinct().map { PrescriptionProductItemDto(productId = it) }
-
-        val entity = PendingPrescriptionEntity(
+        val draft = PendingPrescriptionEntity(
             clientUuid = UUID.randomUUID().toString(),
-            doctorId = doctorId,
-            doctorName = doctorName,
+            doctorId = doctorId ?: 0,
+            doctorName = doctorName?.trim().orEmpty(),
             captureDate = captureDate,
             photoPath = photoPath,
-            productsJson = gson.toJson(items),
-            notes = notes?.trim()?.takeIf { it.isNotEmpty() },
             latitude = latitude,
             longitude = longitude,
+            syncStatus = "DRAFT"
+        )
+        pendingSyncDao.insertPendingPrescription(draft)
+    }
+
+    // Finalizes a DRAFT prescription with doctor + tagged medicines and triggers sync
+    suspend fun submitDraftPrescription(
+        clientUuid: String,
+        doctorId: Int,
+        doctorName: String,
+        productIds: List<Int>,
+        notes: String?
+    ): Result<String> {
+        val items = productIds.distinct().map { PrescriptionProductItemDto(productId = it) }
+        val cleanNotes = notes?.trim()?.takeIf { it.isNotEmpty() }
+
+        pendingSyncDao.updatePrescriptionDraftDetails(
+            uuid = clientUuid,
+            doctorId = doctorId,
+            doctorName = doctorName,
+            productsJson = gson.toJson(items),
+            notes = cleanNotes,
             syncStatus = "PENDING"
         )
-
-        pendingSyncDao.insertPendingPrescription(entity)
 
         val synced = uploadPendingPrescriptions()
         if (!synced) {
             AutoSyncScheduler.enqueueWhenOnline(appContext)
         }
 
-        return Result.success("Prescription saved for $doctorName")
+        return Result.success("Prescription submitted for $doctorName")
     }
 
-    // Uploads prescription photo to Cloudinary first, then syncs prescription metadata
+    suspend fun deleteDraftPrescription(entity: PendingPrescriptionEntity) {
+        runCatching { File(entity.photoPath).delete() }
+        pendingSyncDao.deletePendingPrescription(entity.clientUuid)
+    }
+
+    // Uploads PENDING prescription photos to Cloudinary first, then syncs metadata
     suspend fun uploadPendingPrescriptions(): Boolean {
         val unsynced = pendingSyncDao.getUnsyncedPrescriptions()
         if (unsynced.isEmpty()) return true
@@ -73,6 +96,11 @@ class PrescriptionRepository(
         var hasRetryableFailure = false
 
         for (entity in unsynced) {
+            if (entity.doctorId <= 0) {
+                pendingSyncDao.updatePrescriptionSyncStatus(entity.clientUuid, "FAILED")
+                continue
+            }
+
             val imageUrl = entity.uploadedImageUrl ?: when (
                 val upload = doctorRepository.uploadImageFile(entity.photoPath, "prescription")
             ) {
