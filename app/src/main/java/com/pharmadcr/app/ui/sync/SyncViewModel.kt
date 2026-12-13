@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.pharmadcr.app.data.local.db.TourPlanEntity
 import com.pharmadcr.app.data.repository.SyncRepository
 import com.pharmadcr.app.data.sync.AutoSyncScheduler
 import kotlinx.coroutines.flow.SharingStarted
@@ -54,6 +55,14 @@ class SyncViewModel(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = DashboardSummary()
     )
+
+    // Exposes today's tour plan list for the Home tab
+    val tourPlans: StateFlow<List<TourPlanEntity>> = syncRepository.tourPlansFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = emptyList()
+        )
 
     // Silently fetches latest data; schedules automatic retry if offline
     fun refreshSilently() {
