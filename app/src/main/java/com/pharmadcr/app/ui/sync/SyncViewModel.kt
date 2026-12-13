@@ -1,45 +1,33 @@
 package com.pharmadcr.app.ui.sync
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.pharmadcr.app.data.repository.SyncRepository
-import kotlinx.coroutines.flow.MutableStateFlow
+import com.pharmadcr.app.data.sync.AutoSyncScheduler
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-// Summary of offline Room DB records for the dashboard
-data class OfflineSummary(
+// Clean business overview counts for the home dashboard
+data class DashboardSummary(
     val doctorCount: Int = 0,
     val productCount: Int = 0,
     val sampleStockCount: Int = 0,
     val giftItemCount: Int = 0,
     val tourPlanCount: Int = 0,
-    val taskCount: Int = 0,
-    val pendingUploadCount: Int = 0,
-    val lastSyncedAt: String? = null
-)
-
-data class SyncUiState(
-    val isSyncing: Boolean = false,
-    val statusMessage: String? = null,
-    val errorMessage: String? = null
+    val taskCount: Int = 0
 )
 
 class SyncViewModel(
-    private val syncRepository: SyncRepository
+    private val syncRepository: SyncRepository,
+    private val appContext: Context
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(SyncUiState())
-    val uiState: StateFlow<SyncUiState> = _uiState.asStateFlow()
-
-    // Group master counts first to stay type-safe with Flow combine
-    private val masterCountsFlow = combine(
+    private val primaryCountsFlow = combine(
         syncRepository.doctorsFlow,
         syncRepository.productsFlow,
         syncRepository.sampleStocksFlow,
@@ -49,63 +37,41 @@ class SyncViewModel(
         listOf(doctors.size, products.size, samples.size, gifts.size, tourPlans.size)
     }
 
-    private val queueCountsFlow = combine(
-        syncRepository.doctorTasksFlow,
-        syncRepository.pendingVisitCountFlow,
-        syncRepository.pendingPrescriptionCountFlow,
-        syncRepository.pendingNewDoctorCountFlow
-    ) { tasks, visits, prescriptions, newDoctors ->
-        Pair(tasks.size, visits + prescriptions + newDoctors)
-    }
-
-    val offlineSummary: StateFlow<OfflineSummary> = combine(
-        masterCountsFlow,
-        queueCountsFlow,
-        syncRepository.lastSyncedAtFlow
-    ) { masterCounts, (taskCount, pendingCount), lastSyncedAt ->
-        OfflineSummary(
-            doctorCount = masterCounts[0],
-            productCount = masterCounts[1],
-            sampleStockCount = masterCounts[2],
-            giftItemCount = masterCounts[3],
-            tourPlanCount = masterCounts[4],
-            taskCount = taskCount,
-            pendingUploadCount = pendingCount,
-            lastSyncedAt = lastSyncedAt
+    val dashboardSummary: StateFlow<DashboardSummary> = combine(
+        primaryCountsFlow,
+        syncRepository.doctorTasksFlow
+    ) { counts, tasks ->
+        DashboardSummary(
+            doctorCount = counts[0],
+            productCount = counts[1],
+            sampleStockCount = counts[2],
+            giftItemCount = counts[3],
+            tourPlanCount = counts[4],
+            taskCount = tasks.size
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = OfflineSummary()
+        initialValue = DashboardSummary()
     )
 
-    fun syncMasterData() {
-        if (_uiState.value.isSyncing) return
-
+    // Silently fetches latest data; schedules automatic retry if offline
+    fun refreshSilently() {
         viewModelScope.launch {
-            _uiState.update { it.copy(isSyncing = true, errorMessage = null, statusMessage = null) }
             val result = syncRepository.syncMasterData()
-            _uiState.update {
-                if (result.isSuccess) {
-                    it.copy(
-                        isSyncing = false,
-                        statusMessage = result.getOrNull(),
-                        errorMessage = null
-                    )
-                } else {
-                    it.copy(
-                        isSyncing = false,
-                        errorMessage = result.exceptionOrNull()?.message
-                    )
-                }
+            if (result.isFailure) {
+                AutoSyncScheduler.enqueueWhenOnline(appContext)
             }
         }
     }
 
-    class Factory(private val syncRepository: SyncRepository) : ViewModelProvider.Factory {
+    class Factory(
+        private val syncRepository: SyncRepository,
+        private val appContext: Context
+    ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return SyncViewModel(syncRepository) as T
+            return SyncViewModel(syncRepository, appContext.applicationContext) as T
         }
     }
 }

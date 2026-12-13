@@ -6,7 +6,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pharmadcr.app.data.repository.AuthRepository
-import com.pharmadcr.app.data.repository.SyncRepository
 import com.pharmadcr.app.ui.auth.AuthViewModel
 import com.pharmadcr.app.ui.navigation.AppNavigation
 import com.pharmadcr.app.ui.sync.SyncViewModel
@@ -18,16 +17,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        // Reuse shared instances created in PharmaDcrApp
         val app = application as PharmaDcrApp
         val authRepository = AuthRepository(
             api = app.api,
-            sessionManager = app.sessionManager
-        )
-        val syncRepository = SyncRepository(
-            api = app.api,
-            masterDataDao = app.database.masterDataDao(),
-            pendingSyncDao = app.database.pendingSyncDao(),
             sessionManager = app.sessionManager
         )
 
@@ -37,7 +29,10 @@ class MainActivity : ComponentActivity() {
                     factory = AuthViewModel.Factory(authRepository)
                 )
                 val syncViewModel: SyncViewModel = viewModel(
-                    factory = SyncViewModel.Factory(syncRepository)
+                    factory = SyncViewModel.Factory(
+                        syncRepository = app.syncRepository,
+                        appContext = app.applicationContext
+                    )
                 )
 
                 AppNavigation(

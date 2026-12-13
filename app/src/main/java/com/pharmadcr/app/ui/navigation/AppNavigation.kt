@@ -9,18 +9,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
-import androidx.compose.material.icons.outlined.CloudUpload
-import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -42,8 +36,7 @@ import com.pharmadcr.app.ui.auth.AuthViewModel
 import com.pharmadcr.app.ui.auth.ChangePasswordScreen
 import com.pharmadcr.app.ui.auth.LoginScreen
 import com.pharmadcr.app.ui.auth.SessionState
-import com.pharmadcr.app.ui.sync.OfflineSummary
-import com.pharmadcr.app.ui.sync.SyncUiState
+import com.pharmadcr.app.ui.sync.DashboardSummary
 import com.pharmadcr.app.ui.sync.SyncViewModel
 
 @Composable
@@ -53,8 +46,7 @@ fun AppNavigation(
 ) {
     val sessionState by authViewModel.sessionState.collectAsState()
     val authUiState by authViewModel.uiState.collectAsState()
-    val syncUiState by syncViewModel.uiState.collectAsState()
-    val offlineSummary by syncViewModel.offlineSummary.collectAsState()
+    val summary by syncViewModel.dashboardSummary.collectAsState()
 
     when (val state = sessionState) {
         SessionState.Loading -> {
@@ -85,16 +77,14 @@ fun AppNavigation(
         }
 
         is SessionState.Authenticated -> {
-            // Pull fresh master data once when user enters the home screen
+            // Silently refreshes data in the background without user action
             LaunchedEffect(state.session.mpoId) {
-                syncViewModel.syncMasterData()
+                syncViewModel.refreshSilently()
             }
 
-            SyncHomeDashboard(
+            HomeDashboard(
                 session = state.session,
-                summary = offlineSummary,
-                syncUiState = syncUiState,
-                onSyncClick = syncViewModel::syncMasterData,
+                summary = summary,
                 onLogoutClick = authViewModel::logout
             )
         }
@@ -103,11 +93,9 @@ fun AppNavigation(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SyncHomeDashboard(
+private fun HomeDashboard(
     session: UserSession,
-    summary: OfflineSummary,
-    syncUiState: SyncUiState,
-    onSyncClick: () -> Unit,
+    summary: DashboardSummary,
     onLogoutClick: () -> Unit
 ) {
     Scaffold(
@@ -121,7 +109,7 @@ private fun SyncHomeDashboard(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "${session.fullName} (${session.role})",
+                            text = session.fullName,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -146,77 +134,41 @@ private fun SyncHomeDashboard(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Territory & Sync status card
             Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
                             text = session.territoryName.ifBlank { session.username },
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold
                         )
-                        AssistChip(
-                            onClick = {},
-                            label = { Text(session.role) }
-                        )
-                    }
-
-                    Text(
-                        text = "Last Sync: ${summary.lastSyncedAt ?: "Not synced yet"}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    if (!syncUiState.errorMessage.isNullOrBlank()) {
-                        Text(
-                            text = syncUiState.errorMessage,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    } else if (!syncUiState.statusMessage.isNullOrBlank()) {
-                        Text(
-                            text = syncUiState.statusMessage,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-
-                    Button(
-                        onClick = onSyncClick,
-                        enabled = !syncUiState.isSyncing,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        if (syncUiState.isSyncing) {
-                            CircularProgressIndicator(
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(18.dp)
+                        if (session.areaName.isNotBlank()) {
+                            Text(
+                                text = session.areaName,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Syncing Master Data...")
-                        } else {
-                            Icon(Icons.Outlined.Sync, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Sync Master Data Now")
                         }
                     }
+                    AssistChip(
+                        onClick = {},
+                        label = { Text(session.role) }
+                    )
                 }
             }
 
             Text(
-                text = "Offline Cached Data (Room DB)",
+                text = "Overview",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
 
-            // 2-column summary grid
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -237,38 +189,8 @@ private fun SyncHomeDashboard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                SummaryStatCard("Tour Plans", summary.tourPlanCount, Modifier.weight(1f))
-                SummaryStatCard("Doctor Tasks", summary.taskCount, Modifier.weight(1f))
-            }
-
-            // Pending offline uploads card
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.CloudUpload, contentDescription = null)
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = "Pending Offline Uploads",
-                            style = MaterialTheme.typography.titleSmall
-                        )
-                    }
-                    Text(
-                        text = "${summary.pendingUploadCount}",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                SummaryStatCard("Today's Tour Plan", summary.tourPlanCount, Modifier.weight(1f))
+                SummaryStatCard("Tasks", summary.taskCount, Modifier.weight(1f))
             }
 
             Spacer(modifier = Modifier.height(8.dp))

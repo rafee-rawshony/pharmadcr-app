@@ -5,6 +5,7 @@ import com.pharmadcr.app.data.local.SessionManager
 import com.pharmadcr.app.data.local.db.PharmaDcrDatabase
 import com.pharmadcr.app.data.remote.PharmaDcrApi
 import com.pharmadcr.app.data.remote.RetrofitClient
+import com.pharmadcr.app.data.repository.SyncRepository
 
 // Application entry point that keeps shared instances alive across screens
 class PharmaDcrApp : Application() {
@@ -15,8 +16,10 @@ class PharmaDcrApp : Application() {
     lateinit var api: PharmaDcrApi
         private set
 
-    // Single offline Room Database instance shared across the app
     lateinit var database: PharmaDcrDatabase
+        private set
+
+    lateinit var syncRepository: SyncRepository
         private set
 
     override fun onCreate() {
@@ -24,5 +27,10 @@ class PharmaDcrApp : Application() {
         sessionManager = SessionManager(applicationContext)
         api = RetrofitClient.create(sessionManager)
         database = PharmaDcrDatabase.getInstance(applicationContext)
+        syncRepository = SyncRepository(
+            api = api,
+            masterDataDao = database.masterDataDao(),
+            pendingSyncDao = database.pendingSyncDao()
+        )
     }
 }
