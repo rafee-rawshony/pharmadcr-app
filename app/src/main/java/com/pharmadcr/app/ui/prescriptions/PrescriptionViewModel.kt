@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -43,6 +44,14 @@ class PrescriptionViewModel(
     val capturedInSessionCount: StateFlow<Int> = _capturedInSessionCount.asStateFlow()
 
     private var sessionGps: GpsReading? = null
+
+    // Optional doctor filter when opening Draft Prescriptions from a specific Doctor
+    private val _doctorFilter = MutableStateFlow<DoctorEntity?>(null)
+    val doctorFilter: StateFlow<DoctorEntity?> = _doctorFilter.asStateFlow()
+
+    // Remembers last tagged doctor so unassigned drafts can be assigned in 1 tap
+    private val _lastAssignedDoctor = MutableStateFlow<DoctorEntity?>(null)
+    val lastAssignedDoctor: StateFlow<DoctorEntity?> = _lastAssignedDoctor.asStateFlow()
 
     // Search queries for 500+ medicines and doctor list
     private val _doctorSearchQuery = MutableStateFlow("")
@@ -96,13 +105,45 @@ class PrescriptionViewModel(
         prescriptionRepository.draftPrescriptionsFlow
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    // Draft list filtered by selected doctor (or all drafts if no doctor filter is active)
+    val visibleDraftPrescriptions: StateFlow<List<PendingPrescriptionEntity>> = combine(
+        draftPrescriptions,
+        _doctorFilter
+    ) { drafts, filter ->
+        if (filter == null) {
+            drafts
+        } else {
+            drafts.filter { it.doctorId == filter.doctorId }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    // Maps doctorId -> count of unsubmitted draft prescriptions for quick badges & buttons
+    val draftCountByDoctorId: StateFlow<Map<Int, Int>> = draftPrescriptions
+        .map { drafts ->
+            drafts.filter { it.doctorId > 0 }
+                .groupingBy { it.doctorId }
+                .eachCount()
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
     val submittedPrescriptions: StateFlow<List<PendingPrescriptionEntity>> =
         prescriptionRepository.submittedPrescriptionsFlow
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    // Starts a multi-photo capture session (with doctor if coming from Doctor Call, or null from Home)
+    fun setDraftDoctorFilter(doctor: DoctorEntity?) {
+        _doctorFilter.value = doctor
+        if (doctor != null) {
+            _lastAssignedDoctor.value = doctor
+        }
+    }
+
+    // Starts a multi-photo capture session (with doctor if coming from Doctor Call/Sheet, or null from Home)
     fun startCaptureSession(preselectedDoctor: DoctorEntity?) {
         _captureDoctor.value = preselectedDoctor
+        if (preselectedDoctor != null) {
+            _doctorFilter.value = preselectedDoctor
+            _lastAssignedDoctor.value = preselectedDoctor
+        }
         _capturedInSessionCount.value = 0
         viewModelScope.launch {
             sessionGps = LocationHelper.getCurrentLocation(appContext)
@@ -124,13 +165,15 @@ class PrescriptionViewModel(
         }
     }
 
-    // Opens a saved DRAFT prescription so MPO can zoom, pick doctor, search medicines & submit
+    // Opens a saved DRAFT prescription so MPO can zoom, review/pick doctor, search medicines & submit
     fun openDraftForTagging(draft: PendingPrescriptionEntity) {
-        val matchedDoctor = if (draft.doctorId > 0) {
-            allDoctors.value.find { it.doctorId == draft.doctorId }
-                ?: DoctorEntity(doctorId = draft.doctorId, fullName = draft.doctorName)
-        } else {
-            null
+        val matchedDoctor = when {
+            draft.doctorId > 0 -> {
+                allDoctors.value.find { it.doctorId == draft.doctorId }
+                    ?: DoctorEntity(doctorId = draft.doctorId, fullName = draft.doctorName)
+            }
+            _doctorFilter.value != null -> _doctorFilter.value
+            else -> null
         }
         _doctorSearchQuery.value = ""
         _productSearchQuery.value = ""
@@ -155,6 +198,7 @@ class PrescriptionViewModel(
     }
 
     fun selectDoctorForDraft(doctor: DoctorEntity) {
+        _lastAssignedDoctor.value = doctor
         _taggingState.update { it.copy(selectedDoctor = doctor, errorMessage = null) }
     }
 
@@ -196,6 +240,8 @@ class PrescriptionViewModel(
             _taggingState.update { it.copy(errorMessage = validationError) }
             return
         }
+
+        _lastAssignedDoctor.value = doctor
 
         viewModelScope.launch {
             _taggingState.update { it.copy(isSubmitting = true, errorMessage = null) }

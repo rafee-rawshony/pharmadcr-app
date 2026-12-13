@@ -3,6 +3,7 @@ package com.pharmadcr.app.ui.prescriptions
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +30,8 @@ import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material3.AssistChip
@@ -45,22 +48,28 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.pharmadcr.app.data.local.db.PendingPrescriptionEntity
 import com.pharmadcr.app.ui.components.ZoomableImageDialog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -70,7 +79,8 @@ fun DraftPrescriptionsScreen(
     onBackClick: () -> Unit,
     onDraftSubmitted: (String) -> Unit
 ) {
-    val drafts by prescriptionViewModel.draftPrescriptions.collectAsState()
+    val drafts by prescriptionViewModel.visibleDraftPrescriptions.collectAsState()
+    val doctorFilter by prescriptionViewModel.doctorFilter.collectAsState()
     val taggingState by prescriptionViewModel.taggingState.collectAsState()
 
     val editingDraft = taggingState.editingDraft
@@ -92,7 +102,14 @@ fun DraftPrescriptionsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Draft Prescriptions (${drafts.size})") },
+                title = {
+                    val titleText = if (doctorFilter != null) {
+                        "${doctorFilter!!.fullName} (${drafts.size})"
+                    } else {
+                        "Draft Prescriptions (${drafts.size})"
+                    }
+                    Text(titleText, maxLines = 1)
+                },
                 navigationIcon = {
                     IconButton(onClick = onBackClick) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
@@ -107,6 +124,24 @@ fun DraftPrescriptionsScreen(
                 .padding(innerPadding)
                 .padding(horizontal = 16.dp)
         ) {
+            if (doctorFilter != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Showing pending drafts for ${doctorFilter!!.fullName}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = { prescriptionViewModel.setDraftDoctorFilter(null) }) {
+                        Text("Show All")
+                    }
+                }
+            }
+
             OutlinedButton(
                 onClick = onCaptureMoreClick,
                 modifier = Modifier
@@ -115,7 +150,13 @@ fun DraftPrescriptionsScreen(
             ) {
                 Icon(Icons.Outlined.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Capture More Prescriptions")
+                Text(
+                    if (doctorFilter != null) {
+                        "Capture More for ${doctorFilter!!.fullName}"
+                    } else {
+                        "Capture More Prescriptions"
+                    }
+                )
             }
 
             Spacer(modifier = Modifier.height(12.dp))
@@ -126,7 +167,11 @@ fun DraftPrescriptionsScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "No pending draft prescriptions",
+                        text = if (doctorFilter != null) {
+                            "All prescriptions for ${doctorFilter!!.fullName} are submitted!"
+                        } else {
+                            "No pending draft prescriptions"
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -155,11 +200,15 @@ private fun DraftPrescriptionCard(
     onSelectClick: () -> Unit,
     onDeleteClick: () -> Unit
 ) {
-    val thumbBitmap = remember(draft.photoPath) {
-        runCatching {
-            val opts = BitmapFactory.Options().apply { inSampleSize = 6 }
-            BitmapFactory.decodeFile(draft.photoPath, opts)?.asImageBitmap()
-        }.getOrNull()
+    val thumbBitmap by produceState<ImageBitmap?>(initialValue = null, draft.photoPath) {
+        value = withContext(Dispatchers.IO) {
+            val file = File(draft.photoPath)
+            if (!file.exists()) return@withContext null
+            runCatching {
+                val opts = BitmapFactory.Options().apply { inSampleSize = 6 }
+                BitmapFactory.decodeFile(file.absolutePath, opts)?.asImageBitmap()
+            }.getOrNull()
+        }
     }
 
     Card(
@@ -174,15 +223,28 @@ private fun DraftPrescriptionCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (thumbBitmap != null) {
-                Image(
-                    bitmap = thumbBitmap,
-                    contentDescription = "Prescription Thumbnail",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(72.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                )
+            Box(
+                modifier = Modifier
+                    .size(72.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center
+            ) {
+                val loaded = thumbBitmap
+                if (loaded != null) {
+                    Image(
+                        bitmap = loaded,
+                        contentDescription = "Prescription Thumbnail",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Outlined.Image,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -230,6 +292,7 @@ private fun DraftTaggingDetailScreen(
 ) {
     val doctorQuery by prescriptionViewModel.doctorSearchQuery.collectAsState()
     val filteredDoctors by prescriptionViewModel.filteredDoctors.collectAsState()
+    val lastAssignedDoctor by prescriptionViewModel.lastAssignedDoctor.collectAsState()
     val allProducts by prescriptionViewModel.allProducts.collectAsState()
     val productQuery by prescriptionViewModel.productSearchQuery.collectAsState()
     val filteredProducts by prescriptionViewModel.filteredProducts.collectAsState()
@@ -273,12 +336,16 @@ private fun DraftTaggingDetailScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. Prescription Image Preview (Tap to open Pinch-to-Zoom viewer)
-            val previewBitmap = remember(draft.photoPath) {
-                runCatching {
-                    val opts = BitmapFactory.Options().apply { inSampleSize = 3 }
-                    BitmapFactory.decodeFile(draft.photoPath, opts)?.asImageBitmap()
-                }.getOrNull()
+            // 1. Prescription Image Preview (Loaded off main thread; tap to Pinch-to-Zoom)
+            val previewBitmap by produceState<ImageBitmap?>(initialValue = null, draft.photoPath) {
+                value = withContext(Dispatchers.IO) {
+                    val file = File(draft.photoPath)
+                    if (!file.exists()) return@withContext null
+                    runCatching {
+                        val opts = BitmapFactory.Options().apply { inSampleSize = 3 }
+                        BitmapFactory.decodeFile(file.absolutePath, opts)?.asImageBitmap()
+                    }.getOrNull()
+                }
             }
 
             Card(
@@ -290,9 +357,10 @@ private fun DraftTaggingDetailScreen(
                     modifier = Modifier.padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (previewBitmap != null) {
+                    val loaded = previewBitmap
+                    if (loaded != null) {
                         Image(
-                            bitmap = previewBitmap,
+                            bitmap = loaded,
                             contentDescription = "Prescription Photo",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
@@ -321,7 +389,7 @@ private fun DraftTaggingDetailScreen(
                 }
             }
 
-            // 2. Doctor Selection (Pre-filled if captured after Doctor Call; searchable if captured from Home)
+            // 2. Doctor Selection (Pre-filled if captured under a Doctor; 1-tap reuse if unassigned)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -337,6 +405,25 @@ private fun DraftTaggingDetailScreen(
                         Text(if (showDoctorPicker) "Done" else "Change")
                     }
                 }
+            }
+
+            // 1-Tap shortcut if this draft has no doctor yet and another doctor was just used
+            val quickDoctor = lastAssignedDoctor
+            if (taggingState.selectedDoctor == null && quickDoctor != null) {
+                AssistChip(
+                    onClick = {
+                        prescriptionViewModel.selectDoctorForDraft(quickDoctor)
+                        showDoctorPicker = false
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Outlined.Person,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    },
+                    label = { Text("Use ${quickDoctor.fullName}") }
+                )
             }
 
             if (taggingState.selectedDoctor != null) {
@@ -426,7 +513,6 @@ private fun DraftTaggingDetailScreen(
                 fontWeight = FontWeight.SemiBold
             )
 
-            // Selected medicines stay visible at top so MPO never loses track while searching next item
             if (taggingState.selectedProductIds.isNotEmpty()) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
