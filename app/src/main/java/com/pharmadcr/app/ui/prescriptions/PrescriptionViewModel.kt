@@ -126,6 +126,10 @@ class PrescriptionViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
+    val unassignedDraftCount: StateFlow<Int> = draftPrescriptions
+        .map { drafts -> drafts.count { it.doctorId <= 0 } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
     val submittedPrescriptions: StateFlow<List<PendingPrescriptionEntity>> =
         prescriptionRepository.submittedPrescriptionsFlow
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -135,6 +139,10 @@ class PrescriptionViewModel(
         if (doctor != null) {
             _lastAssignedDoctor.value = doctor
         }
+    }
+
+    fun rememberDoctorForUnassignedDrafts(doctor: DoctorEntity) {
+        _lastAssignedDoctor.value = doctor
     }
 
     // Starts a multi-photo capture session (with doctor if coming from Doctor Call/Sheet, or null from Home)
@@ -173,6 +181,7 @@ class PrescriptionViewModel(
                     ?: DoctorEntity(doctorId = draft.doctorId, fullName = draft.doctorName)
             }
             _doctorFilter.value != null -> _doctorFilter.value
+            _lastAssignedDoctor.value != null -> _lastAssignedDoctor.value
             else -> null
         }
         _doctorSearchQuery.value = ""

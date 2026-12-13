@@ -107,6 +107,8 @@ fun MainShellScreen(
     val allDoctors by visitViewModel.doctors.collectAsState()
     val calledDoctorIdsToday by visitViewModel.calledDoctorIdsToday.collectAsState()
     val draftPrescriptions by prescriptionViewModel.draftPrescriptions.collectAsState()
+    val draftCountByDoctorId by prescriptionViewModel.draftCountByDoctorId.collectAsState()
+    val unassignedDraftCount by prescriptionViewModel.unassignedDraftCount.collectAsState()
     val capturedInSessionCount by prescriptionViewModel.capturedInSessionCount.collectAsState()
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -117,7 +119,12 @@ fun MainShellScreen(
         showBatchCamera = true
     }
 
-    // 1. Multi-shot In-App Camera for Prescriptions (works with or without a selected doctor)
+    fun openDraftPrescriptions(doctor: DoctorEntity?) {
+        prescriptionViewModel.setDraftDoctorFilter(doctor)
+        showDraftPrescriptions = true
+    }
+
+    // 1. Multi-shot In-App Camera for Prescriptions
     if (showBatchCamera) {
         InAppCameraScreen(
             title = "Capture Prescription",
@@ -145,10 +152,14 @@ fun MainShellScreen(
         DraftPrescriptionsScreen(
             prescriptionViewModel = prescriptionViewModel,
             onCaptureMoreClick = {
+                val activeFilter = prescriptionViewModel.doctorFilter.value
                 showDraftPrescriptions = false
-                openBatchPrescriptionCamera(null)
+                openBatchPrescriptionCamera(activeFilter)
             },
-            onBackClick = { showDraftPrescriptions = false },
+            onBackClick = {
+                prescriptionViewModel.setDraftDoctorFilter(null)
+                showDraftPrescriptions = false
+            },
             onDraftSubmitted = { message ->
                 scope.launch {
                     snackbarHostState.showSnackbar(message)
@@ -262,19 +273,26 @@ fun MainShellScreen(
                     tourPlans = tourPlans,
                     calledDoctorIdsToday = calledDoctorIdsToday,
                     draftPrescriptionCount = draftPrescriptions.size,
+                    draftCountByDoctorId = draftCountByDoctorId,
                     onCapturePrescriptionClick = { openBatchPrescriptionCamera(null) },
-                    onOpenDraftPrescriptionsClick = { showDraftPrescriptions = true },
+                    onOpenDraftPrescriptionsClick = { openDraftPrescriptions(null) },
                     onTourPlanClick = { plan ->
-                        if (calledDoctorIdsToday.contains(plan.doctorId)) {
+                        val matchedDoctor = allDoctors.find { it.doctorId == plan.doctorId }
+                            ?: DoctorEntity(
+                                doctorId = plan.doctorId,
+                                fullName = plan.doctorName ?: "Doctor #${plan.doctorId}"
+                            )
+                        val isCalled = plan.status.equals("COMPLETED", ignoreCase = true) ||
+                            calledDoctorIdsToday.contains(plan.doctorId)
+                        val pendingDraftsForDoc = draftCountByDoctorId[plan.doctorId] ?: 0
+
+                        if (isCalled && pendingDraftsForDoc > 0) {
+                            openDraftPrescriptions(matchedDoctor)
+                        } else if (isCalled) {
                             scope.launch {
                                 snackbarHostState.showSnackbar("You have already called this doctor today.")
                             }
                         } else {
-                            val matchedDoctor = allDoctors.find { it.doctorId == plan.doctorId }
-                                ?: DoctorEntity(
-                                    doctorId = plan.doctorId,
-                                    fullName = plan.doctorName ?: "Doctor #${plan.doctorId}"
-                                )
                             activeCall = ActiveCallTarget(doctor = matchedDoctor, planId = plan.planId)
                         }
                     }
@@ -283,11 +301,23 @@ fun MainShellScreen(
                 MainTab.DOCTORS -> DoctorsScreen(
                     doctorsViewModel = doctorsViewModel,
                     calledDoctorIdsToday = calledDoctorIdsToday,
+                    draftCountByDoctorId = draftCountByDoctorId,
+                    unassignedDraftCount = unassignedDraftCount,
                     onStartVisitClick = { doctor ->
                         val matchingPlanId = tourPlans
                             .firstOrNull { it.doctorId == doctor.doctorId && !it.status.equals("COMPLETED", true) }
                             ?.planId
                         activeCall = ActiveCallTarget(doctor = doctor, planId = matchingPlanId)
+                    },
+                    onOpenDraftPrescriptionsClick = { doctor ->
+                        val hasDoctorSpecificDrafts = (draftCountByDoctorId[doctor.doctorId] ?: 0) > 0
+                        if (hasDoctorSpecificDrafts) {
+                            openDraftPrescriptions(doctor)
+                        } else {
+                            prescriptionViewModel.setDraftDoctorFilter(null)
+                            prescriptionViewModel.rememberDoctorForUnassignedDrafts(doctor)
+                            showDraftPrescriptions = true
+                        }
                     },
                     onCapturePrescriptionClick = { doctor ->
                         openBatchPrescriptionCamera(doctor)
@@ -298,7 +328,7 @@ fun MainShellScreen(
                 MainTab.VISITS -> VisitsScreen(
                     visitViewModel = visitViewModel,
                     prescriptionViewModel = prescriptionViewModel,
-                    onOpenDraftsClick = { showDraftPrescriptions = true }
+                    onOpenDraftsClick = { openDraftPrescriptions(null) }
                 )
 
                 MainTab.PROFILE -> ProfileTabContent(
@@ -317,6 +347,7 @@ private fun HomeTabContent(
     tourPlans: List<TourPlanEntity>,
     calledDoctorIdsToday: Set<Int>,
     draftPrescriptionCount: Int,
+    draftCountByDoctorId: Map<Int, Int>,
     onCapturePrescriptionClick: () -> Unit,
     onOpenDraftPrescriptionsClick: () -> Unit,
     onTourPlanClick: (TourPlanEntity) -> Unit
@@ -455,10 +486,13 @@ private fun HomeTabContent(
             tourPlans.forEach { plan ->
                 val isCompleted = plan.status.equals("COMPLETED", ignoreCase = true) ||
                     calledDoctorIdsToday.contains(plan.doctorId)
+                val pendingDrafts = draftCountByDoctorId[plan.doctorId] ?: 0
+                val isActionable = !isCompleted || pendingDrafts > 0
+
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable(enabled = !isCompleted) { onTourPlanClick(plan) }
+                        .clickable(enabled = isActionable) { onTourPlanClick(plan) }
                 ) {
                     Row(
                         modifier = Modifier
@@ -473,15 +507,31 @@ private fun HomeTabContent(
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold
                             )
+                            val subtitle = when {
+                                isCompleted && pendingDrafts > 0 -> "$pendingDrafts draft Rx pending — tap to submit"
+                                isCompleted -> "Called today"
+                                else -> "Tap to start GPS chamber call"
+                            }
                             Text(
-                                text = if (isCompleted) "Called today" else "Tap to start GPS chamber call",
+                                text = subtitle,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (isCompleted && pendingDrafts > 0) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
                             )
                         }
                         AssistChip(
                             onClick = {},
-                            label = { Text(if (isCompleted) "COMPLETED" else plan.status) }
+                            label = {
+                                val badge = when {
+                                    isCompleted && pendingDrafts > 0 -> "$pendingDrafts Draft Rx"
+                                    isCompleted -> "COMPLETED"
+                                    else -> plan.status
+                                }
+                                Text(badge)
+                            }
                         )
                     }
                 }

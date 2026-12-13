@@ -18,16 +18,19 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.MedicalServices
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,7 +59,10 @@ import com.pharmadcr.app.data.local.db.DoctorEntity
 fun DoctorsScreen(
     doctorsViewModel: DoctorsViewModel,
     calledDoctorIdsToday: Set<Int> = emptySet(),
+    draftCountByDoctorId: Map<Int, Int> = emptyMap(),
+    unassignedDraftCount: Int = 0,
     onStartVisitClick: (DoctorEntity) -> Unit,
+    onOpenDraftPrescriptionsClick: (DoctorEntity) -> Unit = {},
     onCapturePrescriptionClick: (DoctorEntity) -> Unit,
     onAddDoctorClick: () -> Unit
 ) {
@@ -116,9 +122,11 @@ fun DoctorsScreen(
                 ) {
                     items(doctors, key = { it.doctorId }) { doctor ->
                         val isCalledToday = calledDoctorIdsToday.contains(doctor.doctorId)
+                        val draftCount = draftCountByDoctorId[doctor.doctorId] ?: 0
                         DoctorListItem(
                             doctor = doctor,
                             isCalledToday = isCalledToday,
+                            draftCount = draftCount,
                             onClick = { selectedDoctor = doctor }
                         )
                     }
@@ -140,6 +148,7 @@ fun DoctorsScreen(
     if (activeDoctor != null) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val isCalledToday = calledDoctorIdsToday.contains(activeDoctor.doctorId)
+        val draftCount = draftCountByDoctorId[activeDoctor.doctorId] ?: 0
         ModalBottomSheet(
             onDismissRequest = { selectedDoctor = null },
             sheetState = sheetState
@@ -147,9 +156,15 @@ fun DoctorsScreen(
             DoctorDetailSheetContent(
                 doctor = activeDoctor,
                 isCalledToday = isCalledToday,
+                draftCount = draftCount,
+                unassignedDraftCount = unassignedDraftCount,
                 onStartVisitClick = {
                     selectedDoctor = null
                     onStartVisitClick(activeDoctor)
+                },
+                onOpenDraftPrescriptionsClick = {
+                    selectedDoctor = null
+                    onOpenDraftPrescriptionsClick(activeDoctor)
                 },
                 onCapturePrescriptionClick = {
                     selectedDoctor = null
@@ -164,6 +179,7 @@ fun DoctorsScreen(
 private fun DoctorListItem(
     doctor: DoctorEntity,
     isCalledToday: Boolean,
+    draftCount: Int,
     onClick: () -> Unit
 ) {
     val hasGps = doctor.chamberLat != null && doctor.chamberLng != null
@@ -190,7 +206,20 @@ private fun DoctorListItem(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                if (isCalledToday) {
+                if (draftCount > 0) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    AssistChip(
+                        onClick = onClick,
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Outlined.PhotoLibrary,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = { Text("$draftCount Draft Rx") }
+                    )
+                } else if (isCalledToday) {
                     Spacer(modifier = Modifier.width(8.dp))
                     AssistChip(
                         onClick = {},
@@ -244,10 +273,14 @@ private fun DoctorListItem(
 private fun DoctorDetailSheetContent(
     doctor: DoctorEntity,
     isCalledToday: Boolean,
+    draftCount: Int,
+    unassignedDraftCount: Int,
     onStartVisitClick: () -> Unit,
+    onOpenDraftPrescriptionsClick: () -> Unit,
     onCapturePrescriptionClick: () -> Unit
 ) {
     val hasGps = doctor.chamberLat != null && doctor.chamberLng != null
+    val pendingCount = if (draftCount > 0) draftCount else unassignedDraftCount
 
     Column(
         modifier = Modifier
@@ -289,6 +322,7 @@ private fun DoctorDetailSheetContent(
 
         Spacer(modifier = Modifier.height(6.dp))
 
+        // 1. Start Doctor Call / Already Called Today
         Button(
             onClick = onStartVisitClick,
             enabled = !isCalledToday,
@@ -305,13 +339,38 @@ private fun DoctorDetailSheetContent(
             Text(if (isCalledToday) "Already Called Today" else "Start Doctor Call (GPS Verify)")
         }
 
+        // 2. Capture Prescription
         OutlinedButton(
             onClick = onCapturePrescriptionClick,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp)
         ) {
-            Text("Capture Prescription")
+            Icon(
+                imageVector = Icons.Outlined.CameraAlt,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(if (draftCount > 0) "Capture More Prescriptions" else "Capture Prescription")
+        }
+
+        // 3. Submit Pending Prescriptions (placed directly below Capture Prescription)
+        if (pendingCount > 0) {
+            FilledTonalButton(
+                onClick = onOpenDraftPrescriptionsClick,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.PhotoLibrary,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Submit Pending Prescriptions ($pendingCount)")
+            }
         }
     }
 }
