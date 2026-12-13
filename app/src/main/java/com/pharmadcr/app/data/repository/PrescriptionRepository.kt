@@ -147,7 +147,6 @@ class PrescriptionRepository(
             if (response.isSuccessful && response.body()?.success == true) {
                 readyPayloads.forEach { (entity, _) ->
                     pendingSyncDao.updatePrescriptionSyncStatus(entity.clientUuid, "SYNCED")
-                    runCatching { File(entity.photoPath).delete() }
                 }
                 !hasRetryableFailure
             } else {

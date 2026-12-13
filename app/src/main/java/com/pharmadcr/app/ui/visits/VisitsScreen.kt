@@ -2,6 +2,7 @@ package com.pharmadcr.app.ui.visits
 
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.FactCheck
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Schedule
@@ -29,20 +31,22 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -55,7 +59,10 @@ import com.pharmadcr.app.data.local.db.ProductEntity
 import com.pharmadcr.app.data.remote.dto.PrescriptionProductItemDto
 import com.pharmadcr.app.ui.components.ZoomableImageDialog
 import com.pharmadcr.app.ui.prescriptions.PrescriptionViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.net.URL
 import kotlin.math.roundToInt
 
 @Composable
@@ -74,18 +81,20 @@ fun VisitsScreen(
         allProducts.associateBy { it.productId }
     }
 
-    var zoomPhotoPath by remember { mutableStateOf<String?>(null) }
+    var selectedPrescriptionForZoom by remember { mutableStateOf<PendingPrescriptionEntity?>(null) }
 
-    if (zoomPhotoPath != null) {
+    val zoomTarget = selectedPrescriptionForZoom
+    if (zoomTarget != null) {
         ZoomableImageDialog(
-            photoPath = zoomPhotoPath!!,
+            photoPath = zoomTarget.photoPath,
+            imageUrl = zoomTarget.uploadedImageUrl,
             title = "Prescription Preview",
-            onDismiss = { zoomPhotoPath = null }
+            onDismiss = { selectedPrescriptionForZoom = null }
         )
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        TabRow(selectedTabIndex = selectedSubTab) {
+        PrimaryTabRow(selectedTabIndex = selectedSubTab) {
             Tab(
                 selected = selectedSubTab == 0,
                 onClick = { selectedSubTab = 0 },
@@ -106,7 +115,7 @@ fun VisitsScreen(
                 prescriptions = submittedPrescriptions,
                 productsById = productsById,
                 onOpenDraftsClick = onOpenDraftsClick,
-                onPhotoClick = { path -> zoomPhotoPath = path }
+                onPrescriptionClick = { item -> selectedPrescriptionForZoom = item }
             )
         }
     }
@@ -164,7 +173,7 @@ private fun PrescriptionsList(
     prescriptions: List<PendingPrescriptionEntity>,
     productsById: Map<Int, ProductEntity>,
     onOpenDraftsClick: () -> Unit,
-    onPhotoClick: (String) -> Unit
+    onPrescriptionClick: (PendingPrescriptionEntity) -> Unit
 ) {
     LazyColumn(
         modifier = Modifier
@@ -247,7 +256,7 @@ private fun PrescriptionsList(
                 PrescriptionHistoryCard(
                     item = item,
                     productsById = productsById,
-                    onPhotoClick = onPhotoClick
+                    onClick = { onPrescriptionClick(item) }
                 )
             }
         }
@@ -258,15 +267,31 @@ private fun PrescriptionsList(
 private fun PrescriptionHistoryCard(
     item: PendingPrescriptionEntity,
     productsById: Map<Int, ProductEntity>,
-    onPhotoClick: (String) -> Unit
+    onClick: () -> Unit
 ) {
-    val hasLocalFile = remember(item.photoPath) { File(item.photoPath).exists() }
-    val thumbBitmap = remember(item.photoPath, hasLocalFile) {
-        if (!hasLocalFile) null
-        else runCatching {
-            val opts = BitmapFactory.Options().apply { inSampleSize = 6 }
-            BitmapFactory.decodeFile(item.photoPath, opts)?.asImageBitmap()
-        }.getOrNull()
+    val thumbBitmap by produceState<ImageBitmap?>(
+        initialValue = null,
+        item.photoPath,
+        item.uploadedImageUrl
+    ) {
+        value = withContext(Dispatchers.IO) {
+            val localFile = File(item.photoPath)
+            if (localFile.exists()) {
+                runCatching {
+                    val opts = BitmapFactory.Options().apply { inSampleSize = 6 }
+                    BitmapFactory.decodeFile(localFile.absolutePath, opts)?.asImageBitmap()
+                }.getOrNull()
+            } else if (!item.uploadedImageUrl.isNullOrBlank()) {
+                runCatching {
+                    URL(item.uploadedImageUrl).openStream().use { stream ->
+                        val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
+                        BitmapFactory.decodeStream(stream, null, opts)?.asImageBitmap()
+                    }
+                }.getOrNull()
+            } else {
+                null
+            }
+        }
     }
 
     val medicineNames = remember(item.productsJson, productsById) {
@@ -282,7 +307,7 @@ private fun PrescriptionHistoryCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = hasLocalFile) { onPhotoClick(item.photoPath) }
+            .clickable(onClick = onClick)
     ) {
         Row(
             modifier = Modifier
@@ -291,15 +316,28 @@ private fun PrescriptionHistoryCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (thumbBitmap != null) {
-                Image(
-                    bitmap = thumbBitmap,
-                    contentDescription = "Prescription Thumbnail",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(64.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                )
+            Box(
+                modifier = Modifier
+                    .size(68.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                contentAlignment = Alignment.Center
+            ) {
+                val loaded = thumbBitmap
+                if (loaded != null) {
+                    Image(
+                        bitmap = loaded,
+                        contentDescription = "Prescription Thumbnail",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Outlined.Image,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -316,7 +354,7 @@ private fun PrescriptionHistoryCard(
                     )
                 }
                 Text(
-                    text = item.captureDate,
+                    text = "${item.captureDate} • Tap to zoom",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -18,12 +19,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -31,19 +34,41 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.net.URL
 
-// Full-screen pinch-to-zoom and double-tap zoom viewer for reading prescription details
+// Full-screen pinch-to-zoom viewer supporting both local files and Cloudinary URLs
 @Composable
 fun ZoomableImageDialog(
-    photoPath: String,
+    photoPath: String?,
     title: String = "Prescription Preview",
+    imageUrl: String? = null,
     onDismiss: () -> Unit
 ) {
-    val bitmap = remember(photoPath) {
-        runCatching {
-            val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
-            BitmapFactory.decodeFile(photoPath, opts)?.asImageBitmap()
-        }.getOrNull()
+    var isLoading by remember { mutableStateOf(true) }
+
+    val bitmap by produceState<ImageBitmap?>(initialValue = null, photoPath, imageUrl) {
+        isLoading = true
+        value = withContext(Dispatchers.IO) {
+            val localFile = photoPath?.let { File(it) }
+            if (localFile != null && localFile.exists()) {
+                runCatching {
+                    val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
+                    BitmapFactory.decodeFile(localFile.absolutePath, opts)?.asImageBitmap()
+                }.getOrNull()
+            } else if (!imageUrl.isNullOrBlank()) {
+                runCatching {
+                    URL(imageUrl).openStream().use { stream ->
+                        BitmapFactory.decodeStream(stream)?.asImageBitmap()
+                    }
+                }.getOrNull()
+            } else {
+                null
+            }
+        }
+        isLoading = false
     }
 
     var scale by remember { mutableFloatStateOf(1f) }
@@ -58,9 +83,15 @@ fun ZoomableImageDialog(
                 .fillMaxSize()
                 .background(Color.Black)
         ) {
-            if (bitmap != null) {
+            val loadedBitmap = bitmap
+            if (isLoading) {
+                CircularProgressIndicator(
+                    color = Color.White,
+                    modifier = Modifier.align(Alignment.Center)
+                )
+            } else if (loadedBitmap != null) {
                 Image(
-                    bitmap = bitmap,
+                    bitmap = loadedBitmap,
                     contentDescription = title,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
@@ -94,6 +125,13 @@ fun ZoomableImageDialog(
                             translationX = offset.x
                             translationY = offset.y
                         }
+                )
+            } else {
+                Text(
+                    text = "Unable to load prescription image",
+                    color = Color.White,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.align(Alignment.Center)
                 )
             }
 
