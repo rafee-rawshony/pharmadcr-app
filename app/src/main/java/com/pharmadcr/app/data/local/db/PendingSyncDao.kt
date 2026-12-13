@@ -29,11 +29,17 @@ interface PendingSyncDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPendingPrescription(item: PendingPrescriptionEntity)
 
+    @Query("SELECT * FROM pending_prescriptions ORDER BY createdAt DESC")
+    fun observeAllPrescriptions(): Flow<List<PendingPrescriptionEntity>>
+
     @Query("SELECT * FROM pending_prescriptions WHERE syncStatus != 'SYNCED' ORDER BY createdAt ASC")
     suspend fun getUnsyncedPrescriptions(): List<PendingPrescriptionEntity>
 
     @Query("SELECT COUNT(*) FROM pending_prescriptions WHERE syncStatus != 'SYNCED'")
     fun observeUnsyncedPrescriptionCount(): Flow<Int>
+
+    @Query("UPDATE pending_prescriptions SET uploadedImageUrl = :imageUrl WHERE clientUuid = :uuid")
+    suspend fun updatePrescriptionUploadedUrl(uuid: String, imageUrl: String)
 
     @Query("UPDATE pending_prescriptions SET syncStatus = :status WHERE clientUuid = :uuid")
     suspend fun updatePrescriptionSyncStatus(uuid: String, status: String)

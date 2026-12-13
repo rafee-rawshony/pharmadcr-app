@@ -10,10 +10,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.FactCheck
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LocalHospital
@@ -27,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -52,6 +56,8 @@ import com.pharmadcr.app.ui.doctors.AddDoctorScreen
 import com.pharmadcr.app.ui.doctors.AddDoctorViewModel
 import com.pharmadcr.app.ui.doctors.DoctorsScreen
 import com.pharmadcr.app.ui.doctors.DoctorsViewModel
+import com.pharmadcr.app.ui.prescriptions.PrescriptionCaptureScreen
+import com.pharmadcr.app.ui.prescriptions.PrescriptionViewModel
 import com.pharmadcr.app.ui.sync.DashboardSummary
 import com.pharmadcr.app.ui.sync.SyncViewModel
 import com.pharmadcr.app.ui.visits.DoctorCallScreen
@@ -79,18 +85,41 @@ fun MainShellScreen(
     doctorsViewModel: DoctorsViewModel,
     addDoctorViewModel: AddDoctorViewModel,
     visitViewModel: VisitViewModel,
+    prescriptionViewModel: PrescriptionViewModel,
     onLogoutClick: () -> Unit
 ) {
     var currentTab by rememberSaveable { mutableStateOf(MainTab.HOME) }
     var activeCall by remember { mutableStateOf<ActiveCallTarget?>(null) }
     var showAddDoctor by rememberSaveable { mutableStateOf(false) }
+    var showPrescriptionCapture by rememberSaveable { mutableStateOf(false) }
+    var prescriptionDoctor by remember { mutableStateOf<DoctorEntity?>(null) }
 
     val summary by syncViewModel.dashboardSummary.collectAsState()
     val tourPlans by syncViewModel.tourPlans.collectAsState()
     val allDoctors by visitViewModel.doctors.collectAsState()
+    val calledDoctorIdsToday by visitViewModel.calledDoctorIdsToday.collectAsState()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+
+    if (showPrescriptionCapture) {
+        PrescriptionCaptureScreen(
+            preselectedDoctor = prescriptionDoctor,
+            prescriptionViewModel = prescriptionViewModel,
+            onBackClick = {
+                showPrescriptionCapture = false
+                prescriptionDoctor = null
+            },
+            onPrescriptionSubmitted = { message ->
+                showPrescriptionCapture = false
+                prescriptionDoctor = null
+                scope.launch {
+                    snackbarHostState.showSnackbar(message)
+                }
+            }
+        )
+        return
+    }
 
     if (showAddDoctor) {
         AddDoctorScreen(
@@ -161,6 +190,11 @@ fun MainShellScreen(
                     session = session,
                     summary = summary,
                     tourPlans = tourPlans,
+                    calledDoctorIdsToday = calledDoctorIdsToday,
+                    onCapturePrescriptionClick = {
+                        prescriptionDoctor = null
+                        showPrescriptionCapture = true
+                    },
                     onTourPlanClick = { plan ->
                         val matchedDoctor = allDoctors.find { it.doctorId == plan.doctorId }
                             ?: DoctorEntity(
@@ -173,11 +207,16 @@ fun MainShellScreen(
 
                 MainTab.DOCTORS -> DoctorsScreen(
                     doctorsViewModel = doctorsViewModel,
+                    calledDoctorIdsToday = calledDoctorIdsToday,
                     onStartVisitClick = { doctor ->
                         val matchingPlanId = tourPlans
                             .firstOrNull { it.doctorId == doctor.doctorId && !it.status.equals("COMPLETED", true) }
                             ?.planId
                         activeCall = ActiveCallTarget(doctor = doctor, planId = matchingPlanId)
+                    },
+                    onCapturePrescriptionClick = { doctor ->
+                        prescriptionDoctor = doctor
+                        showPrescriptionCapture = true
                     },
                     onAddDoctorClick = { showAddDoctor = true }
                 )
@@ -198,6 +237,8 @@ private fun HomeTabContent(
     session: UserSession,
     summary: DashboardSummary,
     tourPlans: List<TourPlanEntity>,
+    calledDoctorIdsToday: Set<Int>,
+    onCapturePrescriptionClick: () -> Unit,
     onTourPlanClick: (TourPlanEntity) -> Unit
 ) {
     Column(
@@ -234,6 +275,18 @@ private fun HomeTabContent(
                     label = { Text(session.role) }
                 )
             }
+        }
+
+        // Quick Action: Capture Prescription
+        OutlinedButton(
+            onClick = onCapturePrescriptionClick,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+        ) {
+            Icon(Icons.Outlined.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Capture Prescription")
         }
 
         Text(
@@ -283,7 +336,8 @@ private fun HomeTabContent(
             }
         } else {
             tourPlans.forEach { plan ->
-                val isCompleted = plan.status.equals("COMPLETED", ignoreCase = true)
+                val isCalledToday = calledDoctorIdsToday.contains(plan.doctorId)
+                val isCompleted = plan.status.equals("COMPLETED", ignoreCase = true) || isCalledToday
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -310,7 +364,7 @@ private fun HomeTabContent(
                         }
                         AssistChip(
                             onClick = {},
-                            label = { Text(plan.status) }
+                            label = { Text(if (isCalledToday) "Called Today" else plan.status) }
                         )
                     }
                 }

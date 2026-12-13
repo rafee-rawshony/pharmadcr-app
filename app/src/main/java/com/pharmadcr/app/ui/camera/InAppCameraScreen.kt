@@ -33,6 +33,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -41,15 +42,21 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.pharmadcr.app.util.ImageCompressor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -58,15 +65,18 @@ fun InAppCameraScreen(
     title: String,
     hintText: String,
     onPhotoCaptured: (String) -> Unit,
-    onCloseClick: () -> Unit
+    onCloseClick: () -> Unit,
+    capturedCount: Int = 0,
+    onDoneClick: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
 
     var hasPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
-                    PackageManager.PERMISSION_GRANTED
+                PackageManager.PERMISSION_GRANTED
         )
     }
     var isCapturing by remember { mutableStateOf(false) }
@@ -94,19 +104,41 @@ fun InAppCameraScreen(
     }
 
     BackHandler(enabled = !isCapturing) {
-        onCloseClick()
+        if (onDoneClick != null && capturedCount > 0) {
+            onDoneClick()
+        } else {
+            onCloseClick()
+        }
     }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(title) },
+                title = {
+                    Text(
+                        if (capturedCount > 0) "$title ($capturedCount)" else title
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onCloseClick, enabled = !isCapturing) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                             contentDescription = "Close Camera"
                         )
+                    }
+                },
+                actions = {
+                    if (onDoneClick != null && capturedCount > 0) {
+                        TextButton(
+                            onClick = onDoneClick,
+                            enabled = !isCapturing
+                        ) {
+                            Text(
+                                text = "Done ($capturedCount)",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -175,7 +207,6 @@ fun InAppCameraScreen(
                     modifier = Modifier.fillMaxSize()
                 )
 
-                // Helper guide text at top
                 Text(
                     text = hintText,
                     color = Color.White,
@@ -198,7 +229,6 @@ fun InAppCameraScreen(
                     )
                 }
 
-                // Shutter button at bottom center
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -220,8 +250,13 @@ fun InAppCameraScreen(
                                 ContextCompat.getMainExecutor(context),
                                 object : ImageCapture.OnImageSavedCallback {
                                     override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
-                                        isCapturing = false
-                                        onPhotoCaptured(photoFile.absolutePath)
+                                        scope.launch {
+                                            withContext(Dispatchers.IO) {
+                                                ImageCompressor.normalizeOrientationInPlace(photoFile)
+                                            }
+                                            isCapturing = false
+                                            onPhotoCaptured(photoFile.absolutePath)
+                                        }
                                     }
 
                                     override fun onError(exception: ImageCaptureException) {

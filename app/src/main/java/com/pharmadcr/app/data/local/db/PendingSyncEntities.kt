@@ -23,12 +23,15 @@ data class PendingVisitEntity(
     val createdAt: Long = System.currentTimeMillis()
 )
 
-// Stores prescription captures made offline
+// Stores prescription captures made offline until synced to backend
 @Entity(tableName = "pending_prescriptions")
 data class PendingPrescriptionEntity(
     @PrimaryKey val clientUuid: String,
     val doctorId: Int,
+    val doctorName: String = "",
+    val captureDate: String = "",
     val photoPath: String,
+    val uploadedImageUrl: String? = null,
     val productsJson: String = "[]",
     val notes: String? = null,
     val latitude: Double? = null,

@@ -19,12 +19,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
-// Holds form state for an active GPS-verified Doctor Call
 data class DoctorCallUiState(
     val isFetchingGps: Boolean = false,
     val gpsReading: GpsReading? = null,
@@ -46,18 +49,37 @@ class VisitViewModel(
 ) : ViewModel() {
 
     companion object {
-        // Strict maximum allowed distance from doctor's chamber
         const val MAX_CHAMBER_DISTANCE_METERS = 50.0
     }
 
     private val _callState = MutableStateFlow(DoctorCallUiState())
     val callState: StateFlow<DoctorCallUiState> = _callState.asStateFlow()
 
+    private val _productSearchQuery = MutableStateFlow("")
+    val productSearchQuery: StateFlow<String> = _productSearchQuery.asStateFlow()
+
     val doctors: StateFlow<List<DoctorEntity>> = syncRepository.doctorsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val products: StateFlow<List<ProductEntity>> = syncRepository.productsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    // Filters 500+ products quickly by brand name, generic name, or strength
+    val filteredProducts: StateFlow<List<ProductEntity>> = combine(
+        syncRepository.productsFlow,
+        _productSearchQuery
+    ) { allProducts, query ->
+        val clean = query.trim()
+        if (clean.isEmpty()) {
+            allProducts
+        } else {
+            allProducts.filter { product ->
+                product.brandName.contains(clean, ignoreCase = true) ||
+                    (product.genericName?.contains(clean, ignoreCase = true) == true) ||
+                    (product.strength?.contains(clean, ignoreCase = true) == true)
+            }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val sampleStocks: StateFlow<List<SampleStockEntity>> = syncRepository.sampleStocksFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -68,12 +90,23 @@ class VisitViewModel(
     val visits: StateFlow<List<PendingVisitEntity>> = visitRepository.allVisitsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    // Clears previous entry values before opening a new Doctor Call
+    // Tracks doctors already called today so an MPO can call each doctor only once per day
+    val calledDoctorIdsToday: StateFlow<Set<Int>> = visitRepository.allVisitsFlow
+        .map { list ->
+            val today = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
+            list.filter { it.visitDate == today }.map { it.doctorId }.toSet()
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
     fun resetCallForm() {
         _callState.value = DoctorCallUiState()
+        _productSearchQuery.value = ""
     }
 
-    // Reads live GPS and verifies MPO is within 50m of the doctor's chamber
+    fun onProductSearchQueryChange(query: String) {
+        _productSearchQuery.value = query
+    }
+
     fun verifyChamberGps(doctor: DoctorEntity) {
         viewModelScope.launch {
             _callState.update {
@@ -85,7 +118,6 @@ class VisitViewModel(
                 )
             }
 
-            // Chamber must have saved GPS coordinates to verify distance
             if (doctor.chamberLat == null || doctor.chamberLng == null) {
                 _callState.update {
                     it.copy(
@@ -165,7 +197,6 @@ class VisitViewModel(
                 updatedMap.remove(productId)
             } else {
                 updatedMap[productId] = next
-                // Mark product as detailed automatically when a sample is given
                 updatedDetailed.add(productId)
             }
 
@@ -205,7 +236,13 @@ class VisitViewModel(
         val state = _callState.value
         val gps = state.gpsReading
 
-        // Block submit if location is not verified within 50m
+        if (calledDoctorIdsToday.value.contains(doctor.doctorId)) {
+            _callState.update {
+                it.copy(submitError = "You have already completed a call with this doctor today.")
+            }
+            return
+        }
+
         if (gps == null || !state.isGpsVerified) {
             _callState.update {
                 it.copy(submitError = "Location must be verified within 50m of the chamber.")

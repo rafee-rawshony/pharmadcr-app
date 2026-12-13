@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Badge
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.MedicalServices
@@ -32,6 +33,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -53,7 +55,9 @@ import com.pharmadcr.app.data.local.db.DoctorEntity
 @Composable
 fun DoctorsScreen(
     doctorsViewModel: DoctorsViewModel,
+    calledDoctorIdsToday: Set<Int> = emptySet(),
     onStartVisitClick: (DoctorEntity) -> Unit,
+    onCapturePrescriptionClick: (DoctorEntity) -> Unit,
     onAddDoctorClick: () -> Unit
 ) {
     val searchQuery by doctorsViewModel.searchQuery.collectAsState()
@@ -111,8 +115,10 @@ fun DoctorsScreen(
                     contentPadding = PaddingValues(bottom = 84.dp)
                 ) {
                     items(doctors, key = { it.doctorId }) { doctor ->
+                        val isCalledToday = calledDoctorIdsToday.contains(doctor.doctorId)
                         DoctorListItem(
                             doctor = doctor,
+                            isCalledToday = isCalledToday,
                             onClick = { selectedDoctor = doctor }
                         )
                     }
@@ -120,7 +126,6 @@ fun DoctorsScreen(
             }
         }
 
-        // Floating button to add a new doctor from the field
         ExtendedFloatingActionButton(
             onClick = onAddDoctorClick,
             icon = { Icon(Icons.Outlined.Add, contentDescription = null) },
@@ -134,15 +139,21 @@ fun DoctorsScreen(
     val activeDoctor = selectedDoctor
     if (activeDoctor != null) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val isCalledToday = calledDoctorIdsToday.contains(activeDoctor.doctorId)
         ModalBottomSheet(
             onDismissRequest = { selectedDoctor = null },
             sheetState = sheetState
         ) {
             DoctorDetailSheetContent(
                 doctor = activeDoctor,
+                isCalledToday = isCalledToday,
                 onStartVisitClick = {
                     selectedDoctor = null
                     onStartVisitClick(activeDoctor)
+                },
+                onCapturePrescriptionClick = {
+                    selectedDoctor = null
+                    onCapturePrescriptionClick(activeDoctor)
                 }
             )
         }
@@ -152,6 +163,7 @@ fun DoctorsScreen(
 @Composable
 private fun DoctorListItem(
     doctor: DoctorEntity,
+    isCalledToday: Boolean,
     onClick: () -> Unit
 ) {
     val hasGps = doctor.chamberLat != null && doctor.chamberLng != null
@@ -178,7 +190,20 @@ private fun DoctorListItem(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                if (hasGps) {
+                if (isCalledToday) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    AssistChip(
+                        onClick = {},
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Outlined.CheckCircle,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = { Text("Called Today") }
+                    )
+                } else if (hasGps) {
                     Spacer(modifier = Modifier.width(8.dp))
                     Icon(
                         imageVector = Icons.Outlined.LocationOn,
@@ -218,7 +243,9 @@ private fun DoctorListItem(
 @Composable
 private fun DoctorDetailSheetContent(
     doctor: DoctorEntity,
-    onStartVisitClick: () -> Unit
+    isCalledToday: Boolean,
+    onStartVisitClick: () -> Unit,
+    onCapturePrescriptionClick: () -> Unit
 ) {
     val hasGps = doctor.chamberLat != null && doctor.chamberLng != null
 
@@ -264,13 +291,27 @@ private fun DoctorDetailSheetContent(
 
         Button(
             onClick = onStartVisitClick,
+            enabled = !isCalledToday,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp)
         ) {
-            Icon(Icons.Outlined.LocationOn, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(
+                imageVector = if (isCalledToday) Icons.Outlined.CheckCircle else Icons.Outlined.LocationOn,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
             Spacer(modifier = Modifier.width(8.dp))
-            Text("Start Doctor Call (GPS Verify)")
+            Text(if (isCalledToday) "Already Called Today" else "Start Doctor Call (GPS Verify)")
+        }
+
+        OutlinedButton(
+            onClick = onCapturePrescriptionClick,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+        ) {
+            Text("Capture Prescription")
         }
     }
 }

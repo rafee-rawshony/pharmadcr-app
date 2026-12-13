@@ -9,6 +9,8 @@ import com.pharmadcr.app.data.remote.dto.ImageUploadResponse
 import com.pharmadcr.app.data.remote.dto.LoginRequest
 import com.pharmadcr.app.data.remote.dto.LoginResponse
 import com.pharmadcr.app.data.remote.dto.MasterDataResponse
+import com.pharmadcr.app.data.remote.dto.PrescriptionSyncRequest
+import com.pharmadcr.app.data.remote.dto.PrescriptionSyncResponse
 import com.pharmadcr.app.data.remote.dto.VisitSyncRequest
 import com.pharmadcr.app.data.remote.dto.VisitSyncResponse
 import okhttp3.MultipartBody
@@ -61,4 +63,10 @@ interface PharmaDcrApi {
     suspend fun createDoctor(
         @Body request: CreateDoctorRequest
     ): Response<CreateDoctorResponse>
+
+    // Uploads live or queued prescription captures to backend
+    @POST("sync/prescriptions")
+    suspend fun syncPrescriptions(
+        @Body request: PrescriptionSyncRequest
+    ): Response<PrescriptionSyncResponse>
 }

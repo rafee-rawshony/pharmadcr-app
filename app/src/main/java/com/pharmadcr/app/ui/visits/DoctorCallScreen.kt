@@ -21,8 +21,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -63,7 +65,8 @@ fun DoctorCallScreen(
 ) {
     val context = LocalContext.current
     val uiState by visitViewModel.callState.collectAsState()
-    val products by visitViewModel.products.collectAsState()
+    val productQuery by visitViewModel.productSearchQuery.collectAsState()
+    val filteredProducts by visitViewModel.filteredProducts.collectAsState()
     val sampleStocks by visitViewModel.sampleStocks.collectAsState()
     val giftItems by visitViewModel.giftItems.collectAsState()
 
@@ -75,7 +78,7 @@ fun DoctorCallScreen(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { grants ->
         val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
-                grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         if (granted) {
             visitViewModel.verifyChamberGps(doctor)
         } else {
@@ -103,7 +106,6 @@ fun DoctorCallScreen(
         }
     }
 
-    // Reset form and start GPS check automatically when opening a doctor call
     LaunchedEffect(doctor.doctorId, planId) {
         visitViewModel.resetCallForm()
         requestGpsVerification()
@@ -170,27 +172,60 @@ fun DoctorCallScreen(
                 onVerifyClick = ::requestGpsVerification
             )
 
-            // Products detailed & Sample distribution
-            Text(
-                text = "Products Detailed & Samples",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
+            // Products detailed & Sample distribution (with search for 500+ medicines)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Products Detailed & Samples",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+                val selectedCount = (uiState.detailedProductIds + uiState.sampleQuantities.keys).distinct().size
+                if (selectedCount > 0) {
+                    Text(
+                        text = "$selectedCount selected",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = productQuery,
+                onValueChange = visitViewModel::onProductSearchQueryChange,
+                placeholder = { Text("Search product by brand or generic...") },
+                leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (productQuery.isNotEmpty()) {
+                        IconButton(onClick = { visitViewModel.onProductSearchQueryChange("") }) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Clear search")
+                        }
+                    }
+                },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
             )
 
-            if (products.isEmpty()) {
+            if (filteredProducts.isEmpty()) {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = "No products available",
+                        text = if (productQuery.isBlank()) "No products available" else "No matching product found",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(14.dp)
                     )
                 }
             } else {
-                products.forEach { product ->
+                // Show top 40 matching items in scroll list for smooth performance with 500+ products
+                val visibleProducts = remember(filteredProducts) { filteredProducts.take(40) }
+                visibleProducts.forEach { product ->
                     val availableQty = stockByProductId[product.productId]?.availableQty ?: 0
                     val isDetailed = uiState.detailedProductIds.contains(product.productId)
                     val sampleGiven = uiState.sampleQuantities[product.productId] ?: 0
+                    val maxAllowed = if (availableQty > 0) availableQty else 50
 
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Row(
@@ -212,31 +247,43 @@ fun DoctorCallScreen(
                                 )
                                 val subtitle = listOfNotNull(
                                     product.strength?.takeIf { it.isNotBlank() },
-                                    if (availableQty > 0) "Stock: $availableQty" else null
+                                    "Stock: $availableQty"
                                 ).joinToString(" • ")
-                                if (subtitle.isNotBlank()) {
-                                    Text(
-                                        text = subtitle,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+                                Text(
+                                    text = subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
 
-                            if (availableQty > 0) {
+                            // Sample quantity stepper always visible next to every product
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = "Sample",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                                 QuantityStepper(
                                     value = sampleGiven,
                                     onDecrease = {
-                                        visitViewModel.updateSampleQuantity(product.productId, -1, availableQty)
+                                        visitViewModel.updateSampleQuantity(product.productId, -1, maxAllowed)
                                     },
                                     onIncrease = {
-                                        visitViewModel.updateSampleQuantity(product.productId, +1, availableQty)
+                                        visitViewModel.updateSampleQuantity(product.productId, +1, maxAllowed)
                                     },
-                                    canIncrease = sampleGiven < availableQty
+                                    canIncrease = sampleGiven < maxAllowed
                                 )
                             }
                         }
                     }
+                }
+
+                if (filteredProducts.size > 40) {
+                    Text(
+                        text = "Showing 40 of ${filteredProducts.size} products. Type in search box to narrow down.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 
@@ -304,7 +351,6 @@ fun DoctorCallScreen(
                 )
             }
 
-            // Submit stays disabled unless MPO is verified within 50m
             Button(
                 onClick = {
                     visitViewModel.submitDoctorCall(

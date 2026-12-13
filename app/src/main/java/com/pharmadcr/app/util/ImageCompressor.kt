@@ -11,10 +11,40 @@ import kotlin.math.max
 
 object ImageCompressor {
 
-    private const val MAX_DIMENSION = 1280
-    private const val JPEG_QUALITY = 82
+    private const val MAX_DIMENSION = 1600
+    private const val JPEG_QUALITY = 85
 
-    // Resizes, fixes camera orientation, and compresses photo to a lightweight JPEG
+    // Physically rotates a newly captured camera JPEG upright so previews never appear sideways
+    fun normalizeOrientationInPlace(photoFile: File) {
+        if (!photoFile.exists()) return
+        try {
+            val orientation = ExifInterface(photoFile.absolutePath).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL
+            )
+            val angle = rotationAngleFromExif(orientation)
+            if (angle == 0f) return
+
+            val decoded = BitmapFactory.decodeFile(photoFile.absolutePath) ?: return
+            val matrix = Matrix().apply { postRotate(angle) }
+            val rotated = Bitmap.createBitmap(
+                decoded, 0, 0, decoded.width, decoded.height, matrix, true
+            )
+
+            FileOutputStream(photoFile).use { out ->
+                rotated.compress(Bitmap.CompressFormat.JPEG, 92, out)
+            }
+
+            if (rotated !== decoded) {
+                decoded.recycle()
+            }
+            rotated.recycle()
+        } catch (_: Exception) {
+            // Keep original file if EXIF rewrite fails
+        }
+    }
+
+    // Resizes and compresses photo to a lightweight JPEG before Cloudinary upload
     fun compressForUpload(context: Context, sourcePath: String): File {
         val sourceFile = File(sourcePath)
         if (!sourceFile.exists()) return sourceFile
@@ -69,16 +99,19 @@ object ImageCompressor {
             ExifInterface.ORIENTATION_NORMAL
         }
 
-        val angle = when (orientation) {
+        val angle = rotationAngleFromExif(orientation)
+        if (angle == 0f) return bitmap
+
+        val matrix = Matrix().apply { postRotate(angle) }
+        return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+    }
+
+    private fun rotationAngleFromExif(orientation: Int): Float {
+        return when (orientation) {
             ExifInterface.ORIENTATION_ROTATE_90 -> 90f
             ExifInterface.ORIENTATION_ROTATE_180 -> 180f
             ExifInterface.ORIENTATION_ROTATE_270 -> 270f
             else -> 0f
         }
-
-        if (angle == 0f) return bitmap
-
-        val matrix = Matrix().apply { postRotate(angle) }
-        return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
     }
 }

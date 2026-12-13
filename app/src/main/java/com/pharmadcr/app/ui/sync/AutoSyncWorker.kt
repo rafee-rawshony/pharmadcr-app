@@ -26,9 +26,10 @@ class AutoSyncWorker(
 
         val visitsUploaded = app.visitRepository.uploadPendingVisits()
         val doctorsUploaded = app.doctorRepository.uploadPendingNewDoctors()
+        val prescriptionsUploaded = app.prescriptionRepository.uploadPendingPrescriptions()
         val masterSynced = app.syncRepository.syncMasterData().isSuccess
 
-        return if (visitsUploaded && doctorsUploaded && masterSynced) {
+        return if (visitsUploaded && doctorsUploaded && prescriptionsUploaded && masterSynced) {
             Result.success()
         } else {
             Result.retry()
