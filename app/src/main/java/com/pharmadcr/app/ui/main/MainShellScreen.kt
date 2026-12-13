@@ -297,7 +297,11 @@ fun MainShellScreen(
                     onAddDoctorClick = { showAddDoctor = true }
                 )
 
-                MainTab.VISITS -> VisitsScreen(visitViewModel = visitViewModel)
+                MainTab.VISITS -> VisitsScreen(
+                    visitViewModel = visitViewModel,
+                    prescriptionViewModel = prescriptionViewModel,
+                    onOpenDraftsClick = { showDraftPrescriptions = true }
+                )
 
                 MainTab.PROFILE -> ProfileTabContent(
                     session = session,

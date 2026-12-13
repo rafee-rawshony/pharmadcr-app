@@ -96,6 +96,10 @@ class PrescriptionViewModel(
         prescriptionRepository.draftPrescriptionsFlow
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val submittedPrescriptions: StateFlow<List<PendingPrescriptionEntity>> =
+        prescriptionRepository.submittedPrescriptionsFlow
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     // Starts a multi-photo capture session (with doctor if coming from Doctor Call, or null from Home)
     fun startCaptureSession(preselectedDoctor: DoctorEntity?) {
         _captureDoctor.value = preselectedDoctor

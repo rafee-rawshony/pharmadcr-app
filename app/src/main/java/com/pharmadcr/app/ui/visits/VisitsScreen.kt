@@ -1,5 +1,8 @@
 package com.pharmadcr.app.ui.visits
 
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,29 +17,103 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.FactCheck
 import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
+import com.pharmadcr.app.data.local.db.PendingPrescriptionEntity
 import com.pharmadcr.app.data.local.db.PendingVisitEntity
+import com.pharmadcr.app.data.local.db.ProductEntity
+import com.pharmadcr.app.data.remote.dto.PrescriptionProductItemDto
+import com.pharmadcr.app.ui.components.ZoomableImageDialog
+import com.pharmadcr.app.ui.prescriptions.PrescriptionViewModel
+import java.io.File
 import kotlin.math.roundToInt
 
 @Composable
-fun VisitsScreen(visitViewModel: VisitViewModel) {
+fun VisitsScreen(
+    visitViewModel: VisitViewModel,
+    prescriptionViewModel: PrescriptionViewModel,
+    onOpenDraftsClick: () -> Unit
+) {
+    var selectedSubTab by rememberSaveable { mutableIntStateOf(0) }
     val visits by visitViewModel.visits.collectAsState()
+    val drafts by prescriptionViewModel.draftPrescriptions.collectAsState()
+    val submittedPrescriptions by prescriptionViewModel.submittedPrescriptions.collectAsState()
+    val allProducts by prescriptionViewModel.allProducts.collectAsState()
 
+    val productsById = remember(allProducts) {
+        allProducts.associateBy { it.productId }
+    }
+
+    var zoomPhotoPath by remember { mutableStateOf<String?>(null) }
+
+    if (zoomPhotoPath != null) {
+        ZoomableImageDialog(
+            photoPath = zoomPhotoPath!!,
+            title = "Prescription Preview",
+            onDismiss = { zoomPhotoPath = null }
+        )
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        TabRow(selectedTabIndex = selectedSubTab) {
+            Tab(
+                selected = selectedSubTab == 0,
+                onClick = { selectedSubTab = 0 },
+                text = { Text("Doctor Calls (${visits.size})") }
+            )
+            Tab(
+                selected = selectedSubTab == 1,
+                onClick = { selectedSubTab = 1 },
+                text = { Text("Prescriptions (${submittedPrescriptions.size})") }
+            )
+        }
+
+        if (selectedSubTab == 0) {
+            DoctorCallsList(visits = visits)
+        } else {
+            PrescriptionsList(
+                draftCount = drafts.size,
+                prescriptions = submittedPrescriptions,
+                productsById = productsById,
+                onOpenDraftsClick = onOpenDraftsClick,
+                onPhotoClick = { path -> zoomPhotoPath = path }
+            )
+        }
+    }
+}
+
+@Composable
+private fun DoctorCallsList(visits: List<PendingVisitEntity>) {
     if (visits.isEmpty()) {
         Box(
             modifier = Modifier
@@ -76,6 +153,180 @@ fun VisitsScreen(visitViewModel: VisitViewModel) {
         ) {
             items(visits, key = { it.clientUuid }) { visit ->
                 VisitHistoryCard(visit = visit)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PrescriptionsList(
+    draftCount: Int,
+    prescriptions: List<PendingPrescriptionEntity>,
+    productsById: Map<Int, ProductEntity>,
+    onOpenDraftsClick: () -> Unit,
+    onPhotoClick: (String) -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(vertical = 12.dp)
+    ) {
+        if (draftCount > 0) {
+            item(key = "draft_banner") {
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onOpenDraftsClick)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.PhotoLibrary,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Draft Prescriptions ($draftCount)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Tap to zoom, select doctor & tag medicines",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (prescriptions.isEmpty()) {
+            item(key = "empty_prescriptions") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 48.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Description,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(44.dp)
+                        )
+                        Text(
+                            text = "No Submitted Prescriptions Yet",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Capture prescriptions from Home or after a Doctor Call.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        } else {
+            items(prescriptions, key = { it.clientUuid }) { item ->
+                PrescriptionHistoryCard(
+                    item = item,
+                    productsById = productsById,
+                    onPhotoClick = onPhotoClick
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PrescriptionHistoryCard(
+    item: PendingPrescriptionEntity,
+    productsById: Map<Int, ProductEntity>,
+    onPhotoClick: (String) -> Unit
+) {
+    val hasLocalFile = remember(item.photoPath) { File(item.photoPath).exists() }
+    val thumbBitmap = remember(item.photoPath, hasLocalFile) {
+        if (!hasLocalFile) null
+        else runCatching {
+            val opts = BitmapFactory.Options().apply { inSampleSize = 6 }
+            BitmapFactory.decodeFile(item.photoPath, opts)?.asImageBitmap()
+        }.getOrNull()
+    }
+
+    val medicineNames = remember(item.productsJson, productsById) {
+        runCatching {
+            val type = object : TypeToken<List<PrescriptionProductItemDto>>() {}.type
+            val parsed: List<PrescriptionProductItemDto> = Gson().fromJson(item.productsJson, type)
+            parsed.map { dto ->
+                productsById[dto.productId]?.brandName ?: "Product #${dto.productId}"
+            }.joinToString(", ")
+        }.getOrDefault("")
+    }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = hasLocalFile) { onPhotoClick(item.photoPath) }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (thumbBitmap != null) {
+                Image(
+                    bitmap = thumbBitmap,
+                    contentDescription = "Prescription Thumbnail",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                )
+            }
+
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = item.doctorName.ifBlank { "Doctor #${item.doctorId}" },
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                if (medicineNames.isNotBlank()) {
+                    Text(
+                        text = medicineNames,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                Text(
+                    text = item.captureDate,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (!item.notes.isNullOrBlank()) {
+                    Text(
+                        text = item.notes,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
     }

@@ -2,6 +2,7 @@ package com.pharmadcr.app.ui.camera
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -11,19 +12,29 @@ import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.CameraAlt
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -33,7 +44,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -46,7 +56,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -55,6 +68,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.pharmadcr.app.util.ImageCompressor
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -80,7 +94,18 @@ fun InAppCameraScreen(
         )
     }
     var isCapturing by remember { mutableStateOf(false) }
+    var showFlash by remember { mutableStateOf(false) }
+    var lastCapturedPath by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    val lastThumbBitmap = remember(lastCapturedPath) {
+        lastCapturedPath?.let { path ->
+            runCatching {
+                val opts = BitmapFactory.Options().apply { inSampleSize = 8 }
+                BitmapFactory.decodeFile(path, opts)?.asImageBitmap()
+            }.getOrNull()
+        }
+    }
 
     val imageCapture = remember {
         ImageCapture.Builder()
@@ -125,20 +150,6 @@ fun InAppCameraScreen(
                             imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                             contentDescription = "Close Camera"
                         )
-                    }
-                },
-                actions = {
-                    if (onDoneClick != null && capturedCount > 0) {
-                        TextButton(
-                            onClick = onDoneClick,
-                            enabled = !isCapturing
-                        ) {
-                            Text(
-                                text = "Done ($capturedCount)",
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -207,6 +218,20 @@ fun InAppCameraScreen(
                     modifier = Modifier.fillMaxSize()
                 )
 
+                // Visual shutter flash overlay when a photo is captured
+                AnimatedVisibility(
+                    visible = showFlash,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.White.copy(alpha = 0.7f))
+                    )
+                }
+
                 Text(
                     text = hintText,
                     color = Color.White,
@@ -214,82 +239,142 @@ fun InAppCameraScreen(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(16.dp)
-                        .background(Color.Black.copy(alpha = 0.55f), shape = MaterialTheme.shapes.small)
+                        .background(Color.Black.copy(alpha = 0.6f), shape = MaterialTheme.shapes.small)
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                 )
 
-                if (!errorMessage.isNullOrBlank()) {
-                    Text(
-                        text = errorMessage!!,
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 112.dp, start = 16.dp, end = 16.dp)
-                    )
-                }
-
+                // Bottom control bar with Thumbnail + Shutter + Clear Done Button
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = 28.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .fillMaxWidth()
+                        .background(Color.Black.copy(alpha = 0.65f))
+                        .padding(horizontal = 20.dp, vertical = 18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    FilledIconButton(
-                        onClick = {
-                            if (isCapturing) return@FilledIconButton
-                            isCapturing = true
-                            errorMessage = null
+                    if (!errorMessage.isNullOrBlank()) {
+                        Text(
+                            text = errorMessage!!,
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    } else if (capturedCount > 0) {
+                        Text(
+                            text = "$capturedCount photo(s) saved — capture more or tap Done",
+                            color = Color(0xFFA5F3FC),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
 
-                            val capturesDir = File(context.filesDir, "captures").apply { mkdirs() }
-                            val photoFile = File(capturesDir, "capture_${System.currentTimeMillis()}.jpg")
-                            val outputOptions = ImageCapture.OutputFileOptions.Builder(photoFile).build()
-
-                            imageCapture.takePicture(
-                                outputOptions,
-                                ContextCompat.getMainExecutor(context),
-                                object : ImageCapture.OnImageSavedCallback {
-                                    override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
-                                        scope.launch {
-                                            withContext(Dispatchers.IO) {
-                                                ImageCompressor.normalizeOrientationInPlace(photoFile)
-                                            }
-                                            isCapturing = false
-                                            onPhotoCaptured(photoFile.absolutePath)
-                                        }
-                                    }
-
-                                    override fun onError(exception: ImageCaptureException) {
-                                        isCapturing = false
-                                        errorMessage = exception.message ?: "Photo capture failed"
-                                    }
-                                }
-                            )
-                        },
-                        enabled = !isCapturing,
-                        shape = CircleShape,
-                        modifier = Modifier.size(72.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        if (isCapturing) {
-                            CircularProgressIndicator(
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier.size(28.dp)
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Outlined.CameraAlt,
-                                contentDescription = "Capture Photo",
-                                modifier = Modifier.size(32.dp)
+                        // Left: Last captured photo thumbnail preview
+                        Box(
+                            modifier = Modifier.width(104.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            if (lastThumbBitmap != null) {
+                                Image(
+                                    bitmap = lastThumbBitmap,
+                                    contentDescription = "Last Captured Photo",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(56.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .border(1.5.dp, Color.White, RoundedCornerShape(10.dp))
+                                )
+                            }
+                        }
+
+                        // Center: Shutter button
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            FilledIconButton(
+                                onClick = {
+                                    if (isCapturing) return@FilledIconButton
+                                    isCapturing = true
+                                    errorMessage = null
+
+                                    val capturesDir = File(context.filesDir, "captures").apply { mkdirs() }
+                                    val photoFile = File(capturesDir, "capture_${System.currentTimeMillis()}.jpg")
+                                    val outputOptions = ImageCapture.OutputFileOptions.Builder(photoFile).build()
+
+                                    imageCapture.takePicture(
+                                        outputOptions,
+                                        ContextCompat.getMainExecutor(context),
+                                        object : ImageCapture.OnImageSavedCallback {
+                                            override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
+                                                scope.launch {
+                                                    withContext(Dispatchers.IO) {
+                                                        ImageCompressor.normalizeOrientationInPlace(photoFile)
+                                                    }
+                                                    lastCapturedPath = photoFile.absolutePath
+                                                    isCapturing = false
+                                                    onPhotoCaptured(photoFile.absolutePath)
+                                                    showFlash = true
+                                                    delay(140)
+                                                    showFlash = false
+                                                }
+                                            }
+
+                                            override fun onError(exception: ImageCaptureException) {
+                                                isCapturing = false
+                                                errorMessage = exception.message ?: "Photo capture failed"
+                                            }
+                                        }
+                                    )
+                                },
+                                enabled = !isCapturing,
+                                shape = CircleShape,
+                                modifier = Modifier.size(72.dp)
+                            ) {
+                                if (isCapturing) {
+                                    CircularProgressIndicator(
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.size(28.dp)
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Outlined.CameraAlt,
+                                        contentDescription = "Capture Photo",
+                                        modifier = Modifier.size(32.dp)
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "Capture",
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelMedium
                             )
                         }
+
+                        // Right: Prominent Done button once at least 1 photo is captured
+                        Box(
+                            modifier = Modifier.width(104.dp),
+                            contentAlignment = Alignment.CenterEnd
+                        ) {
+                            if (onDoneClick != null && capturedCount > 0) {
+                                Button(
+                                    onClick = onDoneClick,
+                                    enabled = !isCapturing
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Check,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Done ($capturedCount)")
+                                }
+                            }
+                        }
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Tap to Capture",
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelMedium
-                    )
                 }
             }
         }
