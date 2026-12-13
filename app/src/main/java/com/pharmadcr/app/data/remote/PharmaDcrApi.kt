@@ -5,6 +5,7 @@ import com.pharmadcr.app.data.remote.dto.ChangePasswordResponse
 import com.pharmadcr.app.data.remote.dto.HealthResponse
 import com.pharmadcr.app.data.remote.dto.LoginRequest
 import com.pharmadcr.app.data.remote.dto.LoginResponse
+import com.pharmadcr.app.data.remote.dto.MasterDataResponse
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.GET
@@ -27,4 +28,8 @@ interface PharmaDcrApi {
     suspend fun changePassword(
         @Body request: ChangePasswordRequest
     ): Response<ChangePasswordResponse>
+
+    // Downloads doctors, products, stocks, gifts, tour plan, and tasks for offline use
+    @GET("sync/master-data")
+    suspend fun getMasterData(): Response<MasterDataResponse>
 }

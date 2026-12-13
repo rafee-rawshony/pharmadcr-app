@@ -39,6 +39,7 @@ class SessionManager(private val context: Context) {
         val TERRITORY_NAME = stringPreferencesKey("territory_name")
         val AREA_NAME = stringPreferencesKey("area_name")
         val MANAGER_NAME = stringPreferencesKey("manager_name")
+        val LAST_SYNCED_AT = stringPreferencesKey("last_synced_at")
     }
 
     // Emits current session whenever login state changes
@@ -61,6 +62,11 @@ class SessionManager(private val context: Context) {
         }
     }
 
+    // Emits the last successful master-data sync time
+    val lastSyncedAtFlow: Flow<String?> = context.sessionDataStore.data.map { prefs ->
+        prefs[Keys.LAST_SYNCED_AT]
+    }
+
     // Reads JWT token directly when sending API requests
     suspend fun getToken(): String? {
         return context.sessionDataStore.data.map { it[Keys.TOKEN] }.first()
@@ -78,6 +84,13 @@ class SessionManager(private val context: Context) {
             prefs[Keys.TERRITORY_NAME] = user.territoryName ?: ""
             prefs[Keys.AREA_NAME] = user.areaName ?: ""
             prefs[Keys.MANAGER_NAME] = user.managerName ?: ""
+        }
+    }
+
+    // Saves last sync timestamp after pulling master data
+    suspend fun saveLastSyncedAt(timestamp: String) {
+        context.sessionDataStore.edit { prefs ->
+            prefs[Keys.LAST_SYNCED_AT] = timestamp
         }
     }
 
