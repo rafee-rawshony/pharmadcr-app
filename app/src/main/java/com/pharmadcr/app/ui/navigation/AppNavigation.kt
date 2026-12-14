@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -23,6 +24,8 @@ import com.pharmadcr.app.ui.manager.ManagerViewModel
 import com.pharmadcr.app.ui.prescriptions.PrescriptionViewModel
 import com.pharmadcr.app.ui.sync.SyncViewModel
 import com.pharmadcr.app.ui.visits.VisitViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 @Composable
 fun AppNavigation(
@@ -35,6 +38,9 @@ fun AppNavigation(
 ) {
     val sessionState by authViewModel.sessionState.collectAsState()
     val authUiState by authViewModel.uiState.collectAsState()
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val app = context.applicationContext as PharmaDcrApp
 
     when (val state = sessionState) {
         SessionState.Loading -> {
@@ -59,7 +65,12 @@ fun AppNavigation(
                 fullName = state.session.fullName,
                 uiState = authUiState,
                 onSubmitClick = authViewModel::changePassword,
-                onLogoutClick = authViewModel::logout,
+                onLogoutClick = {
+                    scope.launch(Dispatchers.IO) {
+                        app.database.clearAllTables()
+                    }
+                    authViewModel.logout()
+                },
                 onClearError = authViewModel::clearError
             )
         }
@@ -69,8 +80,7 @@ fun AppNavigation(
                 syncViewModel.refreshSilently()
             }
 
-            val context = LocalContext.current
-            val api = (context.applicationContext as PharmaDcrApp).api
+            val api = app.api
 
             val isManagerOrAdmin = state.session.role.equals("MANAGER", ignoreCase = true) ||
                 state.session.role.equals("ADMIN", ignoreCase = true)
@@ -81,6 +91,13 @@ fun AppNavigation(
                 null
             }
 
+            val approvalCount = managerViewModel?.approvalCount?.collectAsState()?.value ?: 0
+            LaunchedEffect(approvalCount) {
+                if (approvalCount > 0) {
+                    syncViewModel.refreshSilently()
+                }
+            }
+
             MainShellScreen(
                 session = state.session,
                 syncViewModel = syncViewModel,
@@ -89,7 +106,12 @@ fun AppNavigation(
                 visitViewModel = visitViewModel,
                 prescriptionViewModel = prescriptionViewModel,
                 managerViewModel = managerViewModel,
-                onLogoutClick = authViewModel::logout
+                onLogoutClick = {
+                    scope.launch(Dispatchers.IO) {
+                        app.database.clearAllTables()
+                    }
+                    authViewModel.logout()
+                }
             )
         }
     }

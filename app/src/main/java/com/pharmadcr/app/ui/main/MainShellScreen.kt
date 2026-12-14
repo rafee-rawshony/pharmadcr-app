@@ -15,9 +15,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.CameraAlt
-import androidx.compose.material.icons.outlined.FactCheck
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.HowToReg
 import androidx.compose.material.icons.outlined.LocalHospital
@@ -65,6 +65,7 @@ import com.pharmadcr.app.ui.doctors.AddDoctorScreen
 import com.pharmadcr.app.ui.doctors.AddDoctorViewModel
 import com.pharmadcr.app.ui.doctors.DoctorsScreen
 import com.pharmadcr.app.ui.doctors.DoctorsViewModel
+import com.pharmadcr.app.ui.manager.AssignTourPlanScreen
 import com.pharmadcr.app.ui.manager.ManagerApprovalsTabContent
 import com.pharmadcr.app.ui.manager.ManagerUiState
 import com.pharmadcr.app.ui.manager.ManagerViewModel
@@ -83,7 +84,7 @@ private enum class MainTab(val label: String, val icon: ImageVector) {
     HOME("Home", Icons.Outlined.Home),
     APPROVALS("Approvals", Icons.Outlined.HowToReg),
     DOCTORS("Doctors", Icons.Outlined.LocalHospital),
-    VISITS("Visits", Icons.Outlined.FactCheck),
+    VISITS("Visits", Icons.AutoMirrored.Outlined.FactCheck),
     PROFILE("Profile", Icons.Outlined.Person)
 }
 
@@ -124,6 +125,7 @@ fun MainShellScreen(
     var showDoctorTasks by rememberSaveable { mutableStateOf(false) }
     var showStockInventory by rememberSaveable { mutableStateOf(false) }
     var stockInitialTab by rememberSaveable { mutableIntStateOf(0) }
+    var showAssignTourPlan by rememberSaveable { mutableStateOf(false) }
 
     // Batch prescription camera & draft tagging states
     var showBatchCamera by rememberSaveable { mutableStateOf(false) }
@@ -245,6 +247,19 @@ fun MainShellScreen(
             sampleStocks = sampleStocks,
             giftItems = giftItems,
             onBackClick = { showStockInventory = false }
+        )
+        return
+    }
+
+    if (showAssignTourPlan && managerViewModel != null) {
+        AssignTourPlanScreen(
+            managerViewModel = managerViewModel,
+            doctors = allDoctors,
+            onBackClick = { showAssignTourPlan = false },
+            onAssigned = { message ->
+                showAssignTourPlan = false
+                scope.launch { snackbarHostState.showSnackbar(message) }
+            }
         )
         return
     }
@@ -389,7 +404,8 @@ fun MainShellScreen(
                         } else {
                             activeCall = ActiveCallTarget(doctor = matchedDoctor, planId = plan.planId)
                         }
-                    }
+                    },
+                    onAssignTourPlanClick = { showAssignTourPlan = true }
                 )
 
                 MainTab.APPROVALS -> ManagerApprovalsTabContent(
@@ -468,7 +484,8 @@ private fun HomeTabContent(
     onOpenSampleStocksClick: () -> Unit,
     onOpenGiftItemsClick: () -> Unit,
     onOpenTasksClick: () -> Unit,
-    onTourPlanClick: (TourPlanEntity) -> Unit
+    onTourPlanClick: (TourPlanEntity) -> Unit,
+    onAssignTourPlanClick: () -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -544,6 +561,19 @@ private fun HomeTabContent(
                         )
                     }
                 }
+            }
+        }
+
+        if (isManagerOrAdmin && managerUiState != null) {
+            OutlinedButton(
+                onClick = onAssignTourPlanClick,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+            ) {
+                Icon(Icons.AutoMirrored.Outlined.FactCheck, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Assign Tour Plan to MPO")
             }
         }
 

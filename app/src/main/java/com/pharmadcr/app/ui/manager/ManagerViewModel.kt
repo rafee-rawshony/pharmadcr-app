@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.pharmadcr.app.data.remote.PharmaDcrApi
+import com.pharmadcr.app.data.remote.dto.AssignTourPlanRequest
 import com.pharmadcr.app.data.remote.dto.DoctorApprovalRequest
 import com.pharmadcr.app.data.remote.dto.ManagerSummaryDto
 import com.pharmadcr.app.data.remote.dto.MpoActivityDto
@@ -14,6 +15,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
 data class ManagerUiState(
     val isLoading: Boolean = false,
@@ -30,6 +33,10 @@ class ManagerViewModel(
 
     private val _uiState = MutableStateFlow(ManagerUiState())
     val uiState: StateFlow<ManagerUiState> = _uiState.asStateFlow()
+
+    // Increments whenever a doctor is approved so local master data syncs immediately
+    private val _approvalCount = MutableStateFlow(0)
+    val approvalCount: StateFlow<Int> = _approvalCount.asStateFlow()
 
     init {
         loadDashboard()
@@ -122,6 +129,52 @@ class ManagerViewModel(
         )
     }
 
+    fun assignTourPlan(
+        mpoId: Int,
+        mpoName: String,
+        doctorIds: List<Int>,
+        onSuccess: (String) -> Unit
+    ) {
+        if (doctorIds.isEmpty()) {
+            _uiState.update { it.copy(errorMessage = "Please select at least one doctor.") }
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isActionSubmitting = true, errorMessage = null) }
+
+            try {
+                val today = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
+                val response = api.assignTourPlan(
+                    AssignTourPlanRequest(
+                        mpoId = mpoId,
+                        plannedDate = today,
+                        doctorIds = doctorIds
+                    )
+                )
+
+                if (response.isSuccessful && response.body()?.success == true) {
+                    _uiState.update { it.copy(isActionSubmitting = false) }
+                    onSuccess("Tour plan (${doctorIds.size} doctors) assigned to $mpoName.")
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            isActionSubmitting = false,
+                            errorMessage = response.body()?.message ?: "Could not assign tour plan (${response.code()})"
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isActionSubmitting = false,
+                        errorMessage = e.message ?: "Network error while assigning tour plan"
+                    )
+                }
+            }
+        }
+    }
+
     private fun submitDoctorVerification(
         doctor: PendingDoctorRequestDto,
         action: String,
@@ -149,6 +202,9 @@ class ManagerViewModel(
                             pendingDoctors = remaining,
                             summary = state.summary.copy(pendingDoctors = remaining.size)
                         )
+                    }
+                    if (action == "APPROVED") {
+                        _approvalCount.update { it + 1 }
                     }
                     val label = if (action == "APPROVED") "approved" else "rejected"
                     onResult("${doctor.fullName} $label successfully.")

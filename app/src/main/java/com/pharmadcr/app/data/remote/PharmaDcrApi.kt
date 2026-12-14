@@ -80,4 +80,9 @@ interface PharmaDcrApi {
     suspend fun verifyDoctorRequest(
         @Body request: com.pharmadcr.app.data.remote.dto.DoctorApprovalRequest
     ): Response<com.pharmadcr.app.data.remote.dto.BasicApiResponse>
+
+    @POST("/api/v1/manager/tour-plans")
+    suspend fun assignTourPlan(
+        @Body request: com.pharmadcr.app.data.remote.dto.AssignTourPlanRequest
+    ): Response<com.pharmadcr.app.data.remote.dto.BasicApiResponse>
 }

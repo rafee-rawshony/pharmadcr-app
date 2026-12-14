@@ -64,3 +64,9 @@ data class BasicApiResponse(
     @SerializedName("success") val success: Boolean = false,
     @SerializedName("message") val message: String? = null
 )
+
+data class AssignTourPlanRequest(
+    @SerializedName("mpo_id") val mpoId: Int,
+    @SerializedName("planned_date") val plannedDate: String,
+    @SerializedName("doctor_ids") val doctorIds: List<Int>
+)
