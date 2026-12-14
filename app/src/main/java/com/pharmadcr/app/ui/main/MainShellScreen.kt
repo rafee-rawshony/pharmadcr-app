@@ -15,13 +15,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.CameraAlt
+import androidx.compose.material.icons.outlined.FactCheck
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.HowToReg
 import androidx.compose.material.icons.outlined.LocalHospital
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -30,6 +32,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -62,6 +65,9 @@ import com.pharmadcr.app.ui.doctors.AddDoctorScreen
 import com.pharmadcr.app.ui.doctors.AddDoctorViewModel
 import com.pharmadcr.app.ui.doctors.DoctorsScreen
 import com.pharmadcr.app.ui.doctors.DoctorsViewModel
+import com.pharmadcr.app.ui.manager.ManagerApprovalsTabContent
+import com.pharmadcr.app.ui.manager.ManagerUiState
+import com.pharmadcr.app.ui.manager.ManagerViewModel
 import com.pharmadcr.app.ui.prescriptions.DraftPrescriptionsScreen
 import com.pharmadcr.app.ui.prescriptions.PrescriptionViewModel
 import com.pharmadcr.app.ui.stock.StockInventoryScreen
@@ -75,8 +81,9 @@ import kotlinx.coroutines.launch
 
 private enum class MainTab(val label: String, val icon: ImageVector) {
     HOME("Home", Icons.Outlined.Home),
+    APPROVALS("Approvals", Icons.Outlined.HowToReg),
     DOCTORS("Doctors", Icons.Outlined.LocalHospital),
-    VISITS("Visits", Icons.AutoMirrored.Outlined.FactCheck),
+    VISITS("Visits", Icons.Outlined.FactCheck),
     PROFILE("Profile", Icons.Outlined.Person)
 }
 
@@ -94,8 +101,20 @@ fun MainShellScreen(
     addDoctorViewModel: AddDoctorViewModel,
     visitViewModel: VisitViewModel,
     prescriptionViewModel: PrescriptionViewModel,
+    managerViewModel: ManagerViewModel? = null,
     onLogoutClick: () -> Unit
 ) {
+    val isManagerOrAdmin = session.role.equals("MANAGER", ignoreCase = true) ||
+        session.role.equals("ADMIN", ignoreCase = true)
+
+    val visibleTabs = remember(isManagerOrAdmin) {
+        if (isManagerOrAdmin) {
+            listOf(MainTab.HOME, MainTab.APPROVALS, MainTab.DOCTORS, MainTab.VISITS, MainTab.PROFILE)
+        } else {
+            listOf(MainTab.HOME, MainTab.DOCTORS, MainTab.VISITS, MainTab.PROFILE)
+        }
+    }
+
     var currentTab by rememberSaveable { mutableStateOf(MainTab.HOME) }
     var activeCall by remember { mutableStateOf<ActiveCallTarget?>(null) }
     var showAddDoctor by rememberSaveable { mutableStateOf(false) }
@@ -123,6 +142,7 @@ fun MainShellScreen(
     val draftCountByDoctorId by prescriptionViewModel.draftCountByDoctorId.collectAsState()
     val unassignedDraftCount by prescriptionViewModel.unassignedDraftCount.collectAsState()
     val capturedInSessionCount by prescriptionViewModel.capturedInSessionCount.collectAsState()
+    val managerUiState = managerViewModel?.uiState?.collectAsState()?.value
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -194,6 +214,7 @@ fun MainShellScreen(
             onDoctorSubmitted = { message ->
                 showAddDoctor = false
                 preselectedTaskId = null
+                managerViewModel?.loadDashboard()
                 scope.launch {
                     snackbarHostState.showSnackbar(message)
                 }
@@ -228,7 +249,7 @@ fun MainShellScreen(
         return
     }
 
-    // 6. GPS-Verified Doctor Call Screen
+    // 6. GPS-Verified Doctor Call Screen (Available for both MPO and Manager)
     val target = activeCall
     if (target != null) {
         DoctorCallScreen(
@@ -249,7 +270,6 @@ fun MainShellScreen(
         return
     }
 
-    // Prompt right after completing a Doctor Call to capture prescriptions immediately
     val promptDoctor = postCallDoctorPrompt
     if (promptDoctor != null) {
         AlertDialog(
@@ -283,18 +303,35 @@ fun MainShellScreen(
         topBar = {
             TopAppBar(
                 title = {
+                    val titleText = when {
+                        currentTab == MainTab.HOME && isManagerOrAdmin -> "PharmaDCR Manager"
+                        currentTab == MainTab.HOME -> "PharmaDCR"
+                        currentTab == MainTab.APPROVALS ->
+                            "Approvals (${managerUiState?.pendingDoctors?.size ?: 0})"
+                        else -> currentTab.label
+                    }
                     Text(
-                        text = if (currentTab == MainTab.HOME) "PharmaDCR" else currentTab.label,
+                        text = titleText,
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
+                },
+                actions = {
+                    if (isManagerOrAdmin && managerViewModel != null && currentTab != MainTab.PROFILE) {
+                        IconButton(
+                            onClick = { managerViewModel.loadDashboard() },
+                            enabled = managerUiState?.isLoading != true
+                        ) {
+                            Icon(Icons.Outlined.Refresh, contentDescription = "Refresh Manager Data")
+                        }
+                    }
                 }
             )
         },
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         bottomBar = {
             NavigationBar {
-                MainTab.entries.forEach { tab ->
+                visibleTabs.forEach { tab ->
                     NavigationBarItem(
                         selected = currentTab == tab,
                         onClick = { currentTab = tab },
@@ -313,6 +350,8 @@ fun MainShellScreen(
             when (currentTab) {
                 MainTab.HOME -> HomeTabContent(
                     session = session,
+                    isManagerOrAdmin = isManagerOrAdmin,
+                    managerUiState = managerUiState,
                     summary = summary,
                     tourPlans = tourPlans,
                     calledDoctorIdsToday = calledDoctorIdsToday,
@@ -320,6 +359,7 @@ fun MainShellScreen(
                     draftCountByDoctorId = draftCountByDoctorId,
                     onCapturePrescriptionClick = { openBatchPrescriptionCamera(null) },
                     onOpenDraftPrescriptionsClick = { openDraftPrescriptions(null) },
+                    onOpenApprovalsClick = { currentTab = MainTab.APPROVALS },
                     onOpenDoctorsClick = { currentTab = MainTab.DOCTORS },
                     onOpenSampleStocksClick = {
                         stockInitialTab = 0
@@ -348,6 +388,20 @@ fun MainShellScreen(
                             }
                         } else {
                             activeCall = ActiveCallTarget(doctor = matchedDoctor, planId = plan.planId)
+                        }
+                    }
+                )
+
+                MainTab.APPROVALS -> ManagerApprovalsTabContent(
+                    uiState = managerUiState ?: ManagerUiState(),
+                    onApproveClick = { doctor ->
+                        managerViewModel?.approveDoctor(doctor) { msg ->
+                            scope.launch { snackbarHostState.showSnackbar(msg) }
+                        }
+                    },
+                    onRejectClick = { doctor, reason ->
+                        managerViewModel?.rejectDoctor(doctor, reason) { msg ->
+                            scope.launch { snackbarHostState.showSnackbar(msg) }
                         }
                     }
                 )
@@ -400,6 +454,8 @@ fun MainShellScreen(
 @Composable
 private fun HomeTabContent(
     session: UserSession,
+    isManagerOrAdmin: Boolean,
+    managerUiState: ManagerUiState?,
     summary: DashboardSummary,
     tourPlans: List<TourPlanEntity>,
     calledDoctorIdsToday: Set<Int>,
@@ -407,6 +463,7 @@ private fun HomeTabContent(
     draftCountByDoctorId: Map<Int, Int>,
     onCapturePrescriptionClick: () -> Unit,
     onOpenDraftPrescriptionsClick: () -> Unit,
+    onOpenApprovalsClick: () -> Unit,
     onOpenDoctorsClick: () -> Unit,
     onOpenSampleStocksClick: () -> Unit,
     onOpenGiftItemsClick: () -> Unit,
@@ -436,8 +493,11 @@ private fun HomeTabContent(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
+                    val subtitle = session.areaName.ifBlank {
+                        session.territoryName.ifBlank { session.username }
+                    }
                     Text(
-                        text = session.territoryName.ifBlank { session.username },
+                        text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -449,7 +509,44 @@ private fun HomeTabContent(
             }
         }
 
-        // Quick Action: Capture Prescriptions immediately without selecting a doctor first
+        // Manager-specific Pending Doctor Approvals banner
+        val pendingApprovalCount = managerUiState?.pendingDoctors?.size ?: 0
+        if (isManagerOrAdmin && pendingApprovalCount > 0) {
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenApprovalsClick)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.HowToReg,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Pending Doctor Approvals ($pendingApprovalCount)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Tap to verify BMDC, GPS & nameplate photo",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+        }
+
         OutlinedButton(
             onClick = onCapturePrescriptionClick,
             modifier = Modifier
@@ -461,7 +558,6 @@ private fun HomeTabContent(
             Text("Capture Prescription")
         }
 
-        // Banner for unsubmitted Draft Prescriptions ready to tag in free time
         if (draftPrescriptionCount > 0) {
             Card(
                 colors = CardDefaults.cardColors(
@@ -498,8 +594,33 @@ private fun HomeTabContent(
             }
         }
 
+        if (isManagerOrAdmin && managerUiState != null) {
+            Text(
+                text = "Team Overview",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                StatCard(
+                    label = "Pending Doctors",
+                    count = pendingApprovalCount,
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenApprovalsClick
+                )
+                StatCard(
+                    label = "Team MPOs",
+                    count = managerUiState.summary.totalMpos,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
         Text(
-            text = "Overview",
+            text = "My Field Overview",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold
         )
