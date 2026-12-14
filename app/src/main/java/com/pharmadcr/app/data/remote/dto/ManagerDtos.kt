@@ -11,7 +11,8 @@ data class ManagerDashboardResponse(
 data class ManagerDashboardData(
     @SerializedName("summary") val summary: ManagerSummaryDto = ManagerSummaryDto(),
     @SerializedName("team_activity") val teamActivity: List<MpoActivityDto> = emptyList(),
-    @SerializedName("pending_doctors") val pendingDoctors: List<PendingDoctorRequestDto> = emptyList()
+    @SerializedName("pending_doctors") val pendingDoctors: List<PendingDoctorRequestDto> = emptyList(),
+    @SerializedName("active_tour_plans") val activeTourPlans: List<ActiveTourPlanAssignmentDto> = emptyList()
 )
 
 data class ManagerSummaryDto(
@@ -28,6 +29,14 @@ data class MpoActivityDto(
     @SerializedName("territory_name") val territoryName: String? = null,
     @SerializedName("visit_count") val visitCount: Int = 0,
     @SerializedName("prescription_count") val prescriptionCount: Int = 0
+)
+
+data class ActiveTourPlanAssignmentDto(
+    @SerializedName("plan_id") val planId: Int = 0,
+    @SerializedName("doctor_id") val doctorId: Int,
+    @SerializedName("mpo_id") val mpoId: Int,
+    @SerializedName("mpo_name") val mpoName: String? = null,
+    @SerializedName("status") val status: String = "PENDING"
 )
 
 data class PendingDoctorsResponse(
@@ -60,13 +69,15 @@ data class DoctorApprovalRequest(
     @SerializedName("rejection_reason") val rejectionReason: String? = null
 )
 
-data class BasicApiResponse(
-    @SerializedName("success") val success: Boolean = false,
-    @SerializedName("message") val message: String? = null
-)
-
 data class AssignTourPlanRequest(
     @SerializedName("mpo_id") val mpoId: Int,
     @SerializedName("planned_date") val plannedDate: String,
     @SerializedName("doctor_ids") val doctorIds: List<Int>
+)
+
+data class BasicApiResponse(
+    @SerializedName("success") val success: Boolean = false,
+    @SerializedName("message") val message: String? = null,
+    @SerializedName("assigned_doctor_ids") val assignedDoctorIds: List<Int>? = null,
+    @SerializedName("skipped_already_assigned_ids") val skippedAlreadyAssignedIds: List<Int>? = null
 )

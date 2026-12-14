@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.pharmadcr.app.data.remote.PharmaDcrApi
+import com.pharmadcr.app.data.remote.dto.ActiveTourPlanAssignmentDto
 import com.pharmadcr.app.data.remote.dto.AssignTourPlanRequest
 import com.pharmadcr.app.data.remote.dto.DoctorApprovalRequest
 import com.pharmadcr.app.data.remote.dto.ManagerSummaryDto
@@ -23,6 +24,7 @@ data class ManagerUiState(
     val summary: ManagerSummaryDto = ManagerSummaryDto(),
     val teamActivity: List<MpoActivityDto> = emptyList(),
     val pendingDoctors: List<PendingDoctorRequestDto> = emptyList(),
+    val activeAssignments: List<ActiveTourPlanAssignmentDto> = emptyList(),
     val isActionSubmitting: Boolean = false,
     val errorMessage: String? = null
 )
@@ -92,12 +94,19 @@ class ManagerViewModel(
                     "Could not load manager summary (HTTP ${dashboardResp?.code() ?: pendingResp?.code() ?: "Error"})."
             }
 
-            _uiState.update {
-                it.copy(
+            _uiState.update { current ->
+                val resolvedAssignments = if (dashData != null && dashData.activeTourPlans.isNotEmpty()) {
+                    dashData.activeTourPlans
+                } else {
+                    current.activeAssignments
+                }
+
+                current.copy(
                     isLoading = false,
                     summary = computedSummary,
-                    teamActivity = dashData?.teamActivity ?: emptyList(),
+                    teamActivity = dashData?.teamActivity ?: current.teamActivity,
                     pendingDoctors = pendingList,
+                    activeAssignments = resolvedAssignments,
                     errorMessage = error
                 )
             }
@@ -136,7 +145,21 @@ class ManagerViewModel(
         onSuccess: (String) -> Unit
     ) {
         if (doctorIds.isEmpty()) {
-            _uiState.update { it.copy(errorMessage = "Please select at least one doctor.") }
+            _uiState.update { it.copy(errorMessage = "Please select at least one doctor chamber.") }
+            return
+        }
+
+        // Prevent assigning a doctor chamber that is already assigned in the active cycle
+        val existingMap = _uiState.value.activeAssignments
+            .filter { !it.status.equals("COMPLETED", ignoreCase = true) }
+            .associateBy { it.doctorId }
+
+        val conflictingId = doctorIds.firstOrNull { existingMap.containsKey(it) }
+        if (conflictingId != null) {
+            val assignedTo = existingMap[conflictingId]?.mpoName ?: "another MPO"
+            _uiState.update {
+                it.copy(errorMessage = "One or more selected chambers are already assigned to $assignedTo.")
+            }
             return
         }
 
@@ -153,14 +176,45 @@ class ManagerViewModel(
                     )
                 )
 
-                if (response.isSuccessful && response.body()?.success == true) {
-                    _uiState.update { it.copy(isActionSubmitting = false) }
-                    onSuccess("Tour plan (${doctorIds.size} doctors) assigned to $mpoName.")
+                val body = response.body()
+                if (response.isSuccessful && body?.success == true) {
+                    val newlyAssignedIds = body.assignedDoctorIds ?: doctorIds
+                    val skippedCount = body.skippedAlreadyAssignedIds?.size ?: 0
+
+                    _uiState.update { current ->
+                        val addedRecords = newlyAssignedIds.map { docId ->
+                            ActiveTourPlanAssignmentDto(
+                                doctorId = docId,
+                                mpoId = mpoId,
+                                mpoName = mpoName,
+                                status = "PENDING"
+                            )
+                        }
+                        val merged = (current.activeAssignments + addedRecords)
+                            .associateBy { it.doctorId }
+                            .values
+                            .toList()
+
+                        current.copy(
+                            isActionSubmitting = false,
+                            activeAssignments = merged
+                        )
+                    }
+
+                    // Sync with server in background to keep active_tour_plans up to date
+                    loadDashboard()
+
+                    val msg = if (skippedCount > 0) {
+                        "Assigned ${newlyAssignedIds.size} doctor(s) to $mpoName ($skippedCount already assigned skipped)."
+                    } else {
+                        "Tour plan (${newlyAssignedIds.size} doctor(s)) assigned to $mpoName."
+                    }
+                    onSuccess(msg)
                 } else {
                     _uiState.update {
                         it.copy(
                             isActionSubmitting = false,
-                            errorMessage = response.body()?.message ?: "Could not assign tour plan (${response.code()})"
+                            errorMessage = body?.message ?: "Could not assign tour plan (${response.code()})"
                         )
                     }
                 }
