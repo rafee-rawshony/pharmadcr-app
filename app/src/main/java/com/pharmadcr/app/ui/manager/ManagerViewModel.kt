@@ -71,10 +71,14 @@ class ManagerViewModel(
                 }
             }
 
+            val failedUrl = dashboardResp?.raw()?.request?.url?.toString()
+                ?: pendingResp?.raw()?.request?.url?.toString()
+                ?: "/api/v1/manager/dashboard"
+
             val error = when {
                 dashData != null || (pendingResp?.isSuccessful == true) -> null
                 dashboardResp?.code() == 404 || pendingResp?.code() == 404 ->
-                    "Manager endpoints (/api/v1/manager/dashboard) are not deployed on backend yet (404)."
+                    "Endpoint not found (404) at: $failedUrl"
                 dashboardResult.exceptionOrNull() != null ->
                     "Offline or server unreachable. Tap Refresh when online."
                 else ->
