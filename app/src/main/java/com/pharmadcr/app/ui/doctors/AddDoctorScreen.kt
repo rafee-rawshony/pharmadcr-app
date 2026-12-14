@@ -27,20 +27,21 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.ArrowDropDown
+import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -54,11 +55,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -68,11 +73,16 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.pharmadcr.app.ui.camera.InAppCameraScreen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AddDoctorScreen(
     addDoctorViewModel: AddDoctorViewModel,
+    preselectedTaskId: Int? = null,
     onBackClick: () -> Unit,
     onDoctorSubmitted: (String) -> Unit
 ) {
@@ -80,13 +90,9 @@ fun AddDoctorScreen(
     val uiState by addDoctorViewModel.uiState.collectAsState()
     val pendingTasks by addDoctorViewModel.pendingTasks.collectAsState()
 
-    var showCamera by remember { mutableStateOf(false) }
+    var showCamera by rememberSaveable { mutableStateOf(false) }
 
-    val specialtyOptions = remember(uiState.degree) {
-        DoctorFormOptions.specialtiesForDegree(uiState.degree)
-    }
-
-    val locationPermissionLauncher = rememberLauncherForActivityResult(
+    val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { grants ->
         val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
@@ -109,7 +115,7 @@ fun AddDoctorScreen(
         if (hasFine || hasCoarse) {
             addDoctorViewModel.captureChamberGps()
         } else {
-            locationPermissionLauncher.launch(
+            permissionLauncher.launch(
                 arrayOf(
                     Manifest.permission.ACCESS_FINE_LOCATION,
                     Manifest.permission.ACCESS_COARSE_LOCATION
@@ -118,15 +124,18 @@ fun AddDoctorScreen(
         }
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(preselectedTaskId) {
         addDoctorViewModel.resetForm()
+        if (preselectedTaskId != null) {
+            addDoctorViewModel.selectTask(preselectedTaskId)
+        }
         requestChamberGps()
     }
 
     if (showCamera) {
         InAppCameraScreen(
-            title = "Chamber Nameplate",
-            hintText = "Align the doctor's chamber nameplate clearly inside frame",
+            title = "Capture Nameplate",
+            hintText = "Take a clear photo of the doctor's chamber nameplate",
             onPhotoCaptured = { path ->
                 addDoctorViewModel.onNameplatePhotoCaptured(path)
                 showCamera = false
@@ -137,7 +146,6 @@ fun AddDoctorScreen(
     }
 
     BackHandler(enabled = !uiState.isSubmitting) {
-        addDoctorViewModel.resetForm()
         onBackClick()
     }
 
@@ -147,10 +155,7 @@ fun AddDoctorScreen(
                 title = { Text("Add New Doctor") },
                 navigationIcon = {
                     IconButton(
-                        onClick = {
-                            addDoctorViewModel.resetForm()
-                            onBackClick()
-                        },
+                        onClick = onBackClick,
                         enabled = !uiState.isSubmitting
                     ) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
@@ -165,110 +170,139 @@ fun AddDoctorScreen(
                 .padding(innerPadding)
                 .padding(horizontal = 16.dp)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // 1. Doctor Basic Information
-            Text(
-                text = "Doctor Information",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
+            if (pendingTasks.isNotEmpty()) {
+                var expanded by remember { mutableStateOf(false) }
+                val selectedTask = pendingTasks.find { it.taskId == uiState.selectedTaskId }
+
+                ExposedDropdownMenuBox(
+                    expanded = expanded,
+                    onExpandedChange = { expanded = !expanded }
+                ) {
+                    OutlinedTextField(
+                        value = selectedTask?.title ?: "Select Task (Optional)",
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Link to Pending Task") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
+                        colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+                        leadingIcon = { Icon(Icons.Outlined.Assignment, contentDescription = null) },
+                        modifier = Modifier.menuAnchor().fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(
+                        expanded = expanded,
+                        onDismissRequest = { expanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("None (Unsolicited Addition)") },
+                            onClick = {
+                                addDoctorViewModel.selectTask(null)
+                                expanded = false
+                            }
+                        )
+                        pendingTasks.forEach { task ->
+                            DropdownMenuItem(
+                                text = { Text(task.title) },
+                                onClick = {
+                                    addDoctorViewModel.selectTask(task.taskId)
+                                    expanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            Text("Basic Information", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
 
             OutlinedTextField(
                 value = uiState.fullName,
                 onValueChange = addDoctorViewModel::onFullNameChange,
-                label = { Text("Doctor Full Name *") },
-                placeholder = { Text("SHAFIQUL ISLAM") },
-                prefix = {
-                    Text(
-                        text = "Dr. ",
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                },
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                label = { Text("Doctor's Full Name *") },
+                prefix = { Text("Dr. ") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
                 modifier = Modifier.fillMaxWidth()
             )
 
             OutlinedTextField(
                 value = uiState.bmdcRegNo,
                 onValueChange = addDoctorViewModel::onBmdcRegNoChange,
-                label = { Text("BMDC Reg No *") },
-                placeholder = { Text("A-61234") },
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                label = { Text("BMDC Registration No *") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
                 modifier = Modifier.fillMaxWidth()
             )
 
-            DropdownSelectorField(
-                label = "Degree *",
-                selectedValue = uiState.degree,
-                options = DoctorFormOptions.DEGREES,
-                onOptionSelected = addDoctorViewModel::onDegreeChange
-            )
-
-            DropdownSelectorField(
-                label = "Specialty *",
-                selectedValue = uiState.selectedSpecialty,
-                options = specialtyOptions,
-                onOptionSelected = addDoctorViewModel::onSpecialtyChange
-            )
-
-            // Doctor Category (Auto-selected by Specialty; read-only)
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "Doctor Category",
-                    style = MaterialTheme.typography.labelLarge
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    DoctorFormOptions.DOCTOR_CLASSES.forEach { classOption ->
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Degree & Specialty *", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DoctorFormOptions.DEGREES.forEach { d ->
                         FilterChip(
-                            selected = uiState.doctorClass == classOption,
-                            onClick = {},
-                            label = { Text(classOption) }
+                            selected = uiState.degree == d,
+                            onClick = { addDoctorViewModel.onDegreeChange(d) },
+                            label = { Text(d) }
+                        )
+                    }
+                }
+
+                val specialties = DoctorFormOptions.specialtiesForDegree(uiState.degree)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    specialties.forEach { s ->
+                        FilterChip(
+                            selected = uiState.selectedSpecialty == s,
+                            onClick = { addDoctorViewModel.onSpecialtyChange(s) },
+                            label = { Text(s) }
                         )
                     }
                 }
             }
 
-            HorizontalDivider()
+            Text("Chamber Address & Location", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
 
-            // 2. Chamber Address & Live GPS
-            Text(
-                text = "Chamber Address & Location",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-
-            DropdownSelectorField(
-                label = "Division *",
-                selectedValue = uiState.division,
-                placeholder = "Select Division",
-                options = DoctorFormOptions.DIVISIONS,
-                onOptionSelected = addDoctorViewModel::onDivisionChange
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            var divExpanded by remember { mutableStateOf(false) }
+            ExposedDropdownMenuBox(
+                expanded = divExpanded,
+                onExpandedChange = { divExpanded = !divExpanded }
             ) {
+                OutlinedTextField(
+                    value = uiState.division,
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Division *") },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(divExpanded) },
+                    colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+                    modifier = Modifier.menuAnchor().fillMaxWidth()
+                )
+                ExposedDropdownMenu(expanded = divExpanded, onDismissRequest = { divExpanded = false }) {
+                    DoctorFormOptions.DIVISIONS.forEach { div ->
+                        DropdownMenuItem(
+                            text = { Text(div) },
+                            onClick = {
+                                addDoctorViewModel.onDivisionChange(div)
+                                divExpanded = false
+                            }
+                        )
+                    }
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 OutlinedTextField(
                     value = uiState.district,
                     onValueChange = addDoctorViewModel::onDistrictChange,
-                    label = { Text("District / City *") },
-                    placeholder = { Text("e.g. Dhaka") },
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                    label = { Text("District/City *") },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
-
                 OutlinedTextField(
                     value = uiState.thana,
                     onValueChange = addDoctorViewModel::onThanaChange,
-                    label = { Text("Thana / Area *") },
-                    placeholder = { Text("e.g. Uttara") },
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                    label = { Text("Thana/Area *") },
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
@@ -277,77 +311,56 @@ fun AddDoctorScreen(
             OutlinedTextField(
                 value = uiState.streetAddress,
                 onValueChange = addDoctorViewModel::onStreetAddressChange,
-                label = { Text("House / Road / Market / Chamber *") },
-                placeholder = { Text("e.g. House 52, Garib-E-Newaz Avenue, Sector 11") },
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                singleLine = true,
+                label = { Text("House, Road, Block, Details *") },
                 modifier = Modifier.fillMaxWidth()
             )
 
             OutlinedTextField(
                 value = uiState.hospitalName,
                 onValueChange = addDoctorViewModel::onHospitalNameChange,
-                label = { Text("Hospital / Diagnostic Centre") },
-                placeholder = { Text("e.g. Ibn Sina Diagnostic Centre") },
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                label = { Text("Hospital/Clinic Name (Optional)") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
 
-            OutlinedTextField(
-                value = uiState.visitingDaysHours,
-                onValueChange = addDoctorViewModel::onVisitingDaysHoursChange,
-                label = { Text("Visiting Days & Hours") },
-                placeholder = { Text("e.g. Sat-Thu 5:00 PM - 9:00 PM") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            ChamberGpsCard(
+            GpsCaptureCard(
                 uiState = uiState,
-                onRefreshClick = ::requestChamberGps
+                onCaptureClick = ::requestChamberGps
             )
 
-            HorizontalDivider()
-
-            // 3. Chamber Nameplate Photo
-            NameplateCaptureCard(
+            PhotoCaptureCard(
                 photoPath = uiState.nameplatePhotoPath,
                 onCaptureClick = { showCamera = true }
             )
 
-            HorizontalDivider()
+            Text("Personal & Chamber Information", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
 
-            // 4. Contact & Personal Details
-            Text(
-                text = "Contact & Personal Details",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
+            OutlinedTextField(
+                value = uiState.visitingDaysHours,
+                onValueChange = addDoctorViewModel::onVisitingDaysHoursChange,
+                label = { Text("Visiting Days & Hours (Optional)") },
+                placeholder = { Text("e.g. Sat-Wed 5 PM to 9 PM") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
             )
 
             OutlinedTextField(
                 value = uiState.mobile,
                 onValueChange = addDoctorViewModel::onMobileChange,
-                label = { Text("Doctor Mobile") },
-                placeholder = { Text("017XXXXXXXX") },
+                label = { Text("Doctor's Mobile No (Optional)") },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 OutlinedTextField(
                     value = uiState.assistantName,
                     onValueChange = addDoctorViewModel::onAssistantNameChange,
                     label = { Text("Assistant Name") },
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
-
                 OutlinedTextField(
                     value = uiState.assistantMobile,
                     onValueChange = addDoctorViewModel::onAssistantMobileChange,
@@ -358,174 +371,58 @@ fun AddDoctorScreen(
                 )
             }
 
-            Text(
-                text = "Date of Birth",
-                style = MaterialTheme.typography.labelLarge
+            DateSelectorRow(
+                label = "Date of Birth (Optional)",
+                day = uiState.dobDay,
+                onDayChange = addDoctorViewModel::onDobDayChange,
+                month = uiState.dobMonth,
+                onMonthChange = addDoctorViewModel::onDobMonthChange
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedTextField(
-                    value = uiState.dobDay,
-                    onValueChange = addDoctorViewModel::onDobDayChange,
-                    label = { Text("Date (1-31)") },
-                    placeholder = { Text("14") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.weight(0.38f)
-                )
 
-                Box(modifier = Modifier.weight(0.62f)) {
-                    DropdownSelectorField(
-                        label = "Month",
-                        selectedValue = uiState.dobMonth,
-                        placeholder = "Select Month",
-                        options = DoctorFormOptions.MONTHS,
-                        onOptionSelected = addDoctorViewModel::onDobMonthChange
-                    )
-                }
-            }
-
-            Text(
-                text = "Anniversary Date",
-                style = MaterialTheme.typography.labelLarge
+            DateSelectorRow(
+                label = "Anniversary (Optional)",
+                day = uiState.anniversaryDay,
+                onDayChange = addDoctorViewModel::onAnniversaryDayChange,
+                month = uiState.anniversaryMonth,
+                onMonthChange = addDoctorViewModel::onAnniversaryMonthChange
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                OutlinedTextField(
-                    value = uiState.anniversaryDay,
-                    onValueChange = addDoctorViewModel::onAnniversaryDayChange,
-                    label = { Text("Date (1-31)") },
-                    placeholder = { Text("20") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier.weight(0.38f)
-                )
-
-                Box(modifier = Modifier.weight(0.62f)) {
-                    DropdownSelectorField(
-                        label = "Month",
-                        selectedValue = uiState.anniversaryMonth,
-                        placeholder = "Select Month",
-                        options = DoctorFormOptions.MONTHS,
-                        onOptionSelected = addDoctorViewModel::onAnniversaryMonthChange
-                    )
-                }
-            }
-
-            if (pendingTasks.isNotEmpty()) {
-                HorizontalDivider()
-                Text(
-                    text = "Link to Assigned Discovery Task",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    pendingTasks.forEach { task ->
-                        FilterChip(
-                            selected = uiState.selectedTaskId == task.taskId,
-                            onClick = {
-                                val next = if (uiState.selectedTaskId == task.taskId) null else task.taskId
-                                addDoctorViewModel.selectTask(next)
-                            },
-                            label = { Text(task.title) }
-                        )
-                    }
-                }
-            }
 
             if (!uiState.errorMessage.isNullOrBlank()) {
                 Text(
                     text = uiState.errorMessage!!,
                     color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium
                 )
             }
 
             Button(
                 onClick = { addDoctorViewModel.submitDoctor(onSuccess = onDoctorSubmitted) },
-                enabled = !uiState.isSubmitting,
+                enabled = !uiState.isSubmitting && uiState.gpsReading != null && uiState.nameplatePhotoPath != null,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp)
+                    .height(52.dp)
             ) {
                 if (uiState.isSubmitting) {
                     CircularProgressIndicator(
                         strokeWidth = 2.dp,
                         color = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(24.dp)
                     )
                 } else {
-                    Text("Submit Doctor for Approval", style = MaterialTheme.typography.titleMedium)
+                    Text("Submit Doctor Request", style = MaterialTheme.typography.titleMedium)
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(24.dp))
         }
     }
 }
 
 @Composable
-private fun DropdownSelectorField(
-    label: String,
-    selectedValue: String,
-    options: List<String>,
-    onOptionSelected: (String) -> Unit,
-    placeholder: String = ""
-) {
-    var expanded by remember { mutableStateOf(false) }
-
-    Box(modifier = Modifier.fillMaxWidth()) {
-        OutlinedTextField(
-            value = selectedValue,
-            onValueChange = {},
-            readOnly = true,
-            label = { Text(label) },
-            placeholder = if (placeholder.isNotEmpty()) {
-                { Text(placeholder) }
-            } else {
-                null
-            },
-            trailingIcon = {
-                Icon(Icons.Outlined.ArrowDropDown, contentDescription = "Select $label")
-            },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .clickable { expanded = true }
-        )
-
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            modifier = Modifier.fillMaxWidth(0.88f)
-        ) {
-            options.forEach { option ->
-                DropdownMenuItem(
-                    text = { Text(option) },
-                    onClick = {
-                        onOptionSelected(option)
-                        expanded = false
-                    }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ChamberGpsCard(
+private fun GpsCaptureCard(
     uiState: AddDoctorUiState,
-    onRefreshClick: () -> Unit
+    onCaptureClick: () -> Unit
 ) {
     val containerColor = when {
         uiState.gpsReading != null -> MaterialTheme.colorScheme.primaryContainer
@@ -560,30 +457,22 @@ private fun ChamberGpsCard(
                         Icon(Icons.Outlined.WarningAmber, contentDescription = null)
                     }
                     else -> {
-                        Icon(Icons.Outlined.MyLocation, contentDescription = null)
+                        Icon(Icons.Outlined.Map, contentDescription = null)
                     }
                 }
 
                 Column {
                     Text(
-                        text = when {
-                            uiState.isFetchingGps -> "Capturing Chamber GPS..."
-                            uiState.gpsReading != null -> "Chamber GPS Captured"
-                            uiState.gpsError != null -> "GPS Not Captured"
-                            else -> "Chamber GPS Required *"
-                        },
+                        text = if (uiState.gpsReading != null) "Chamber GPS Captured" else "Chamber GPS Location *",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
                     )
-
                     val subtitle = uiState.gpsError ?: uiState.gpsReading?.let {
-                        "Lat ${"%.6f".format(it.latitude)}, Lng ${"%.6f".format(it.longitude)}"
+                        val acc = it.accuracyMeters?.roundToInt() ?: 0
+                        "Lat ${"%.5f".format(it.latitude)}, Lng ${"%.5f".format(it.longitude)}\nAcc: ${acc}m"
                     }
                     if (!subtitle.isNullOrBlank()) {
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.bodySmall
-                        )
+                        Text(text = subtitle, style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -591,69 +480,134 @@ private fun ChamberGpsCard(
             Spacer(modifier = Modifier.width(8.dp))
 
             OutlinedButton(
-                onClick = onRefreshClick,
+                onClick = onCaptureClick,
                 enabled = !uiState.isFetchingGps
             ) {
-                Text(if (uiState.gpsReading == null) "Capture" else "Refresh")
+                Text(if (uiState.gpsReading != null) "Recapture" else "Capture")
             }
         }
     }
 }
 
 @Composable
-private fun NameplateCaptureCard(
+private fun PhotoCaptureCard(
     photoPath: String?,
     onCaptureClick: () -> Unit
 ) {
-    val previewBitmap = remember(photoPath) {
-        photoPath?.let { path ->
-            runCatching {
-                val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
-                BitmapFactory.decodeFile(path, opts)?.asImageBitmap()
-            }.getOrNull()
-        }
-    }
-
     Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onCaptureClick)
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                val thumbBitmap by produceState<ImageBitmap?>(initialValue = null, photoPath) {
+                    value = if (photoPath != null) {
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
+                                BitmapFactory.decodeFile(photoPath, opts)?.asImageBitmap()
+                            }.getOrNull()
+                        }
+                    } else null
+                }
+
+                if (thumbBitmap != null) {
+                    Image(
+                        bitmap = thumbBitmap!!,
+                        contentDescription = "Nameplate Photo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(8.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.CameraAlt,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                Column {
                     Text(
-                        text = "Chamber Nameplate Photo *",
+                        text = if (photoPath != null) "Nameplate Captured" else "Chamber Nameplate *",
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (photoPath == null) MaterialTheme.colorScheme.error else Color.Unspecified
                     )
                     Text(
-                        text = if (previewBitmap != null) "Nameplate captured" else "Capture live photo at chamber",
+                        text = "Take a photo of the chamber board",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-
-                OutlinedButton(onClick = onCaptureClick) {
-                    Icon(Icons.Outlined.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (previewBitmap != null) "Retake" else "Capture")
-                }
             }
+        }
+    }
+}
 
-            if (previewBitmap != null) {
-                Image(
-                    bitmap = previewBitmap,
-                    contentDescription = "Captured Nameplate",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(160.dp)
-                        .clip(RoundedCornerShape(10.dp))
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DateSelectorRow(
+    label: String,
+    day: String,
+    onDayChange: (String) -> Unit,
+    month: String,
+    onMonthChange: (String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(label, style = MaterialTheme.typography.labelLarge)
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            OutlinedTextField(
+                value = day,
+                onValueChange = onDayChange,
+                label = { Text("Day (DD)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                singleLine = true,
+                modifier = Modifier.weight(1f)
+            )
+
+            var monthExpanded by remember { mutableStateOf(false) }
+            ExposedDropdownMenuBox(
+                expanded = monthExpanded,
+                onExpandedChange = { monthExpanded = !monthExpanded },
+                modifier = Modifier.weight(2f)
+            ) {
+                OutlinedTextField(
+                    value = month,
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("Month") },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(monthExpanded) },
+                    colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+                    modifier = Modifier.menuAnchor().fillMaxWidth()
                 )
+                ExposedDropdownMenu(expanded = monthExpanded, onDismissRequest = { monthExpanded = false }) {
+                    DoctorFormOptions.MONTHS.forEach { m ->
+                        DropdownMenuItem(
+                            text = { Text(m) },
+                            onClick = {
+                                onMonthChange(m)
+                                monthExpanded = false
+                            }
+                        )
+                    }
+                }
             }
         }
     }

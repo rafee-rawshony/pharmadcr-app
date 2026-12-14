@@ -43,6 +43,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -63,8 +64,10 @@ import com.pharmadcr.app.ui.doctors.DoctorsScreen
 import com.pharmadcr.app.ui.doctors.DoctorsViewModel
 import com.pharmadcr.app.ui.prescriptions.DraftPrescriptionsScreen
 import com.pharmadcr.app.ui.prescriptions.PrescriptionViewModel
+import com.pharmadcr.app.ui.stock.StockInventoryScreen
 import com.pharmadcr.app.ui.sync.DashboardSummary
 import com.pharmadcr.app.ui.sync.SyncViewModel
+import com.pharmadcr.app.ui.tasks.DoctorTasksScreen
 import com.pharmadcr.app.ui.visits.DoctorCallScreen
 import com.pharmadcr.app.ui.visits.VisitViewModel
 import com.pharmadcr.app.ui.visits.VisitsScreen
@@ -96,6 +99,12 @@ fun MainShellScreen(
     var currentTab by rememberSaveable { mutableStateOf(MainTab.HOME) }
     var activeCall by remember { mutableStateOf<ActiveCallTarget?>(null) }
     var showAddDoctor by rememberSaveable { mutableStateOf(false) }
+    var preselectedTaskId by rememberSaveable { mutableStateOf<Int?>(null) }
+
+    // Doctor Tasks & Stock Inventory overlay states
+    var showDoctorTasks by rememberSaveable { mutableStateOf(false) }
+    var showStockInventory by rememberSaveable { mutableStateOf(false) }
+    var stockInitialTab by rememberSaveable { mutableIntStateOf(0) }
 
     // Batch prescription camera & draft tagging states
     var showBatchCamera by rememberSaveable { mutableStateOf(false) }
@@ -105,6 +114,10 @@ fun MainShellScreen(
     val summary by syncViewModel.dashboardSummary.collectAsState()
     val tourPlans by syncViewModel.tourPlans.collectAsState()
     val allDoctors by visitViewModel.doctors.collectAsState()
+    val allProducts by visitViewModel.products.collectAsState()
+    val sampleStocks by visitViewModel.sampleStocks.collectAsState()
+    val giftItems by visitViewModel.giftItems.collectAsState()
+    val allTasks by addDoctorViewModel.allTasks.collectAsState()
     val calledDoctorIdsToday by visitViewModel.calledDoctorIdsToday.collectAsState()
     val draftPrescriptions by prescriptionViewModel.draftPrescriptions.collectAsState()
     val draftCountByDoctorId by prescriptionViewModel.draftCountByDoctorId.collectAsState()
@@ -173,9 +186,14 @@ fun MainShellScreen(
     if (showAddDoctor) {
         AddDoctorScreen(
             addDoctorViewModel = addDoctorViewModel,
-            onBackClick = { showAddDoctor = false },
+            preselectedTaskId = preselectedTaskId,
+            onBackClick = {
+                showAddDoctor = false
+                preselectedTaskId = null
+            },
             onDoctorSubmitted = { message ->
                 showAddDoctor = false
+                preselectedTaskId = null
                 scope.launch {
                     snackbarHostState.showSnackbar(message)
                 }
@@ -184,7 +202,33 @@ fun MainShellScreen(
         return
     }
 
-    // 4. GPS-Verified Doctor Call Screen
+    // 4. Doctor Discovery Tasks Screen
+    if (showDoctorTasks) {
+        DoctorTasksScreen(
+            tasks = allTasks,
+            onStartTaskClick = { taskId ->
+                showDoctorTasks = false
+                preselectedTaskId = taskId
+                showAddDoctor = true
+            },
+            onBackClick = { showDoctorTasks = false }
+        )
+        return
+    }
+
+    // 5. Sample & Gift Stock Inventory Screen
+    if (showStockInventory) {
+        StockInventoryScreen(
+            initialTab = stockInitialTab,
+            products = allProducts,
+            sampleStocks = sampleStocks,
+            giftItems = giftItems,
+            onBackClick = { showStockInventory = false }
+        )
+        return
+    }
+
+    // 6. GPS-Verified Doctor Call Screen
     val target = activeCall
     if (target != null) {
         DoctorCallScreen(
@@ -276,6 +320,16 @@ fun MainShellScreen(
                     draftCountByDoctorId = draftCountByDoctorId,
                     onCapturePrescriptionClick = { openBatchPrescriptionCamera(null) },
                     onOpenDraftPrescriptionsClick = { openDraftPrescriptions(null) },
+                    onOpenDoctorsClick = { currentTab = MainTab.DOCTORS },
+                    onOpenSampleStocksClick = {
+                        stockInitialTab = 0
+                        showStockInventory = true
+                    },
+                    onOpenGiftItemsClick = {
+                        stockInitialTab = 1
+                        showStockInventory = true
+                    },
+                    onOpenTasksClick = { showDoctorTasks = true },
                     onTourPlanClick = { plan ->
                         val matchedDoctor = allDoctors.find { it.doctorId == plan.doctorId }
                             ?: DoctorEntity(
@@ -322,7 +376,10 @@ fun MainShellScreen(
                     onCapturePrescriptionClick = { doctor ->
                         openBatchPrescriptionCamera(doctor)
                     },
-                    onAddDoctorClick = { showAddDoctor = true }
+                    onAddDoctorClick = {
+                        preselectedTaskId = null
+                        showAddDoctor = true
+                    }
                 )
 
                 MainTab.VISITS -> VisitsScreen(
@@ -350,6 +407,10 @@ private fun HomeTabContent(
     draftCountByDoctorId: Map<Int, Int>,
     onCapturePrescriptionClick: () -> Unit,
     onOpenDraftPrescriptionsClick: () -> Unit,
+    onOpenDoctorsClick: () -> Unit,
+    onOpenSampleStocksClick: () -> Unit,
+    onOpenGiftItemsClick: () -> Unit,
+    onOpenTasksClick: () -> Unit,
     onTourPlanClick: (TourPlanEntity) -> Unit
 ) {
     Column(
@@ -447,16 +508,16 @@ private fun HomeTabContent(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            StatCard("Doctors", summary.doctorCount, Modifier.weight(1f))
-            StatCard("Products", summary.productCount, Modifier.weight(1f))
+            StatCard("Doctors", summary.doctorCount, Modifier.weight(1f), onClick = onOpenDoctorsClick)
+            StatCard("Products", summary.productCount, Modifier.weight(1f), onClick = onOpenSampleStocksClick)
         }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            StatCard("Sample Stocks", summary.sampleStockCount, Modifier.weight(1f))
-            StatCard("Gift Items", summary.giftItemCount, Modifier.weight(1f))
+            StatCard("Sample Stocks", summary.sampleStockCount, Modifier.weight(1f), onClick = onOpenSampleStocksClick)
+            StatCard("Gift Items", summary.giftItemCount, Modifier.weight(1f), onClick = onOpenGiftItemsClick)
         }
 
         Row(
@@ -464,7 +525,7 @@ private fun HomeTabContent(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             StatCard("Tour Plans", summary.tourPlanCount, Modifier.weight(1f))
-            StatCard("Tasks", summary.taskCount, Modifier.weight(1f))
+            StatCard("Tasks", summary.taskCount, Modifier.weight(1f), onClick = onOpenTasksClick)
         }
 
         Text(
@@ -476,7 +537,7 @@ private fun HomeTabContent(
         if (tourPlans.isEmpty()) {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "No scheduled visits for today",
+                    text = "No scheduled visits in the active plan",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(16.dp)
@@ -546,9 +607,12 @@ private fun HomeTabContent(
 private fun StatCard(
     label: String,
     count: Int,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
 ) {
-    Card(modifier = modifier) {
+    Card(
+        modifier = if (onClick != null) modifier.clickable(onClick = onClick) else modifier
+    ) {
         Column(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)

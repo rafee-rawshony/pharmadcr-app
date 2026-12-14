@@ -139,6 +139,9 @@ class AddDoctorViewModel(
         .map { tasks -> tasks.filter { !it.status.equals("COMPLETED", ignoreCase = true) } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val allTasks: StateFlow<List<DoctorTaskEntity>> = syncRepository.doctorTasksFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     fun resetForm() {
         _uiState.value.nameplatePhotoPath?.let { path ->
             runCatching { File(path).delete() }
