@@ -81,12 +81,12 @@ interface PharmaDcrApi {
         @Body request: com.pharmadcr.app.data.remote.dto.DoctorApprovalRequest
     ): Response<com.pharmadcr.app.data.remote.dto.BasicApiResponse>
 
-    @POST("/api/v1/manager/tour-plans")
+    @POST("/api/v1/manager/call-plans")
     suspend fun assignTourPlan(
         @Body request: com.pharmadcr.app.data.remote.dto.AssignTourPlanRequest
     ): Response<com.pharmadcr.app.data.remote.dto.BasicApiResponse>
 
-    @GET("/api/v1/manager/mpo/{mpoId}/chambers")
+    @GET("/api/v1/manager/mpo/{mpoId}/call-plan")
     suspend fun getMpoChamberProgress(
         @retrofit2.http.Path("mpoId") mpoId: Int
     ): Response<com.pharmadcr.app.data.remote.dto.MpoChambersResponse>

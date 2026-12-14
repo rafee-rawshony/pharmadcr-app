@@ -236,7 +236,7 @@ fun AssignTourPlanScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Assign Tour Plan") },
+                title = { Text("Assign Call Plan") },
                 navigationIcon = {
                     IconButton(onClick = onBackClick, enabled = !uiState.isActionSubmitting) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
@@ -496,7 +496,7 @@ fun AssignTourPlanScreen(
                     )
                 } else {
                     Text(
-                        text = "Assign Tour Plan (${selectedDoctorIds.size} Doctors)",
+                        text = "Assign Call Plan (${selectedDoctorIds.size} Doctors)",
                         style = MaterialTheme.typography.titleMedium
                     )
                 }

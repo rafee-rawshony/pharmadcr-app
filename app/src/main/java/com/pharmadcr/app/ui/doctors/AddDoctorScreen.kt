@@ -7,6 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,11 +28,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.Assignment
+import androidx.compose.material.icons.automirrored.outlined.Assignment
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Map
-import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -45,6 +45,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -152,7 +153,7 @@ fun AddDoctorScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Add New Doctor") },
+                title = { Text("Doctor Enlistment") },
                 navigationIcon = {
                     IconButton(
                         onClick = onBackClick,
@@ -187,8 +188,8 @@ fun AddDoctorScreen(
                         label = { Text("Link to Pending Task") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
                         colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
-                        leadingIcon = { Icon(Icons.Outlined.Assignment, contentDescription = null) },
-                        modifier = Modifier.menuAnchor().fillMaxWidth()
+                        leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Assignment, contentDescription = null) },
+                        modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth()
                     )
                     ExposedDropdownMenu(
                         expanded = expanded,
@@ -276,7 +277,7 @@ fun AddDoctorScreen(
                     label = { Text("Division *") },
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(divExpanded) },
                     colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
-                    modifier = Modifier.menuAnchor().fillMaxWidth()
+                    modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth()
                 )
                 ExposedDropdownMenu(expanded = divExpanded, onDismissRequest = { divExpanded = false }) {
                     DoctorFormOptions.DIVISIONS.forEach { div ->
@@ -532,7 +533,8 @@ private fun PhotoCaptureCard(
                     Box(
                         modifier = Modifier
                             .size(56.dp)
-                            .clip(RoundedCornerShape(8.dp)),
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -595,7 +597,7 @@ private fun DateSelectorRow(
                     label = { Text("Month") },
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(monthExpanded) },
                     colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
-                    modifier = Modifier.menuAnchor().fillMaxWidth()
+                    modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth()
                 )
                 ExposedDropdownMenu(expanded = monthExpanded, onDismissRequest = { monthExpanded = false }) {
                     DoctorFormOptions.MONTHS.forEach { m ->

@@ -431,7 +431,7 @@ fun MainShellScreen(
                             openDraftPrescriptions(matchedDoctor)
                         } else if (isCalled) {
                             scope.launch {
-                                snackbarHostState.showSnackbar("You have already called this doctor in the current plan.")
+                                snackbarHostState.showSnackbar("Doctor Call already completed in the current Call Plan.")
                             }
                         } else {
                             activeCall = ActiveCallTarget(doctor = matchedDoctor, planId = plan.planId)
@@ -609,7 +609,7 @@ private fun HomeTabContent(
             ) {
                 Icon(Icons.AutoMirrored.Outlined.FactCheck, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Assign Tour Plan to MPO")
+                Text("Assign Call Plan to MPO")
             }
         }
 
@@ -725,7 +725,7 @@ private fun HomeTabContent(
                             AssistChip(
                                 onClick = { onOpenMpoChamberProgress(mpo) },
                                 label = {
-                                    Text("${mpo.visitedChambers}/${mpo.assignedChambers} Visited")
+                                    Text("${mpo.effectiveCompletedCalls}/${mpo.effectiveAssignedCalls} Calls Done")
                                 }
                             )
                         }
@@ -745,27 +745,27 @@ private fun HomeTabContent(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             StatCard("Doctors", summary.doctorCount, Modifier.weight(1f), onClick = onOpenDoctorsClick)
-            StatCard("Products", summary.productCount, Modifier.weight(1f), onClick = onOpenSampleStocksClick)
+            StatCard("Physician Samples", summary.productCount, Modifier.weight(1f), onClick = onOpenSampleStocksClick)
         }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            StatCard("Sample Stocks", summary.sampleStockCount, Modifier.weight(1f), onClick = onOpenSampleStocksClick)
-            StatCard("Gift Items", summary.giftItemCount, Modifier.weight(1f), onClick = onOpenGiftItemsClick)
+            StatCard("Physician Samples", summary.sampleStockCount, Modifier.weight(1f), onClick = onOpenSampleStocksClick)
+            StatCard("Promotional Gifts", summary.giftItemCount, Modifier.weight(1f), onClick = onOpenGiftItemsClick)
         }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            StatCard("Tour Plans", summary.tourPlanCount, Modifier.weight(1f))
+            StatCard("Call Plans", summary.tourPlanCount, Modifier.weight(1f))
             StatCard("Tasks", summary.taskCount, Modifier.weight(1f), onClick = onOpenTasksClick)
         }
 
         Text(
-            text = "Active Tour Plan",
+            text = "Active Call Plan",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold
         )
@@ -773,7 +773,7 @@ private fun HomeTabContent(
         if (tourPlans.isEmpty()) {
             Card(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "No scheduled visits in the active plan",
+                    text = "No scheduled doctor calls in the active Call Plan",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(16.dp)

@@ -121,8 +121,10 @@ class ManagerViewModel(
             }
 
             _uiState.update { current ->
-                val resolvedAssignments = if (dashData != null && dashData.activeTourPlans.isNotEmpty()) {
-                    dashData.activeTourPlans
+                val serverPlans = dashData?.activeCallPlans?.takeIf { it.isNotEmpty() }
+                    ?: dashData?.activeTourPlans.orEmpty()
+                val resolvedAssignments = if (serverPlans.isNotEmpty()) {
+                    serverPlans
                 } else {
                     current.activeAssignments
                 }
@@ -144,9 +146,9 @@ class ManagerViewModel(
             mpo = mpo,
             isLoading = true,
             summary = MpoChamberSummaryDto(
-                totalAssigned = mpo.assignedChambers,
-                visitedCount = mpo.visitedChambers,
-                notVisitedCount = mpo.pendingChambers
+                totalAssigned = mpo.effectiveAssignedCalls,
+                visitedCount = mpo.effectiveCompletedCalls,
+                notVisitedCount = mpo.effectivePendingCalls
             )
         )
 
@@ -283,7 +285,7 @@ class ManagerViewModel(
         if (conflictingId != null) {
             val assignedTo = existingMap[conflictingId]?.mpoName ?: "another MPO"
             _uiState.update {
-                it.copy(errorMessage = "One or more selected chambers are already assigned to $assignedTo.")
+                it.copy(errorMessage = "One or more selected doctor chambers are already assigned in an active call plan.")
             }
             return
         }
@@ -329,16 +331,16 @@ class ManagerViewModel(
                     loadDashboard()
 
                     val msg = if (skippedCount > 0) {
-                        "Assigned ${newlyAssignedIds.size} doctor(s) to $mpoName ($skippedCount already assigned skipped)."
+                        "Assigned ${newlyAssignedIds.size} doctor chamber(s) to $mpoName ($skippedCount already assigned skipped)."
                     } else {
-                        "Tour plan (${newlyAssignedIds.size} doctor(s)) assigned to $mpoName."
+                        "Call plan (${newlyAssignedIds.size} doctor chamber(s)) assigned to $mpoName."
                     }
                     onSuccess(msg)
                 } else {
                     _uiState.update {
                         it.copy(
                             isActionSubmitting = false,
-                            errorMessage = body?.message ?: "Could not assign tour plan (${response.code()})"
+                            errorMessage = body?.message ?: "Could not assign call plan (${response.code()})"
                         )
                     }
                 }
@@ -346,7 +348,7 @@ class ManagerViewModel(
                 _uiState.update {
                     it.copy(
                         isActionSubmitting = false,
-                        errorMessage = e.message ?: "Network error while assigning tour plan"
+                        errorMessage = e.message ?: "Network error while assigning call plan"
                     )
                 }
             }

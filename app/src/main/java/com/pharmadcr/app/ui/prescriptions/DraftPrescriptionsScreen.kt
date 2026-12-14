@@ -398,7 +398,7 @@ private fun DraftTaggingDetailScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Doctor (Visited in Active Plan) *",
+                    text = "Doctor (Visited in active Call Plan) *",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -417,7 +417,7 @@ private fun DraftTaggingDetailScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "No visited doctor in the active tour plan yet. Complete a Doctor Call first before submitting.",
+                        text = "No visited doctor in the active Call Plan yet. Complete a Doctor Call first before submitting.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         modifier = Modifier.padding(12.dp)

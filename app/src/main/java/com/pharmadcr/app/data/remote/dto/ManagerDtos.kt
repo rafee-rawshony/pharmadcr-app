@@ -12,6 +12,7 @@ data class ManagerDashboardData(
     @SerializedName("summary") val summary: ManagerSummaryDto = ManagerSummaryDto(),
     @SerializedName("team_activity") val teamActivity: List<MpoActivityDto> = emptyList(),
     @SerializedName("pending_doctors") val pendingDoctors: List<PendingDoctorRequestDto> = emptyList(),
+    @SerializedName("active_call_plans") val activeCallPlans: List<ActiveTourPlanAssignmentDto> = emptyList(),
     @SerializedName("active_tour_plans") val activeTourPlans: List<ActiveTourPlanAssignmentDto> = emptyList()
 )
 
@@ -29,10 +30,17 @@ data class MpoActivityDto(
     @SerializedName("territory_name") val territoryName: String? = null,
     @SerializedName("visit_count") val visitCount: Int = 0,
     @SerializedName("prescription_count") val prescriptionCount: Int = 0,
+    @SerializedName("assigned_calls") val assignedCalls: Int? = null,
+    @SerializedName("completed_calls") val completedCalls: Int? = null,
+    @SerializedName("pending_calls") val pendingCalls: Int? = null,
     @SerializedName("assigned_chambers") val assignedChambers: Int = 0,
     @SerializedName("visited_chambers") val visitedChambers: Int = 0,
     @SerializedName("pending_chambers") val pendingChambers: Int = 0
-)
+) {
+    val effectiveAssignedCalls: Int get() = assignedCalls ?: assignedChambers
+    val effectiveCompletedCalls: Int get() = completedCalls ?: visitedChambers
+    val effectivePendingCalls: Int get() = pendingCalls ?: pendingChambers
+}
 
 data class ActiveTourPlanAssignmentDto(
     @SerializedName("plan_id") val planId: Int = 0,
