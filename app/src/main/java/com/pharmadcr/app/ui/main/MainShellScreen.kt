@@ -111,6 +111,7 @@ fun MainShellScreen(
 ) {
     val isManagerOrAdmin = session.role.equals("MANAGER", ignoreCase = true) ||
         session.role.equals("ADMIN", ignoreCase = true)
+    val isAdmin = session.role.equals("ADMIN", ignoreCase = true)
 
     val visibleTabs = remember(isManagerOrAdmin) {
         if (isManagerOrAdmin) {
@@ -257,6 +258,7 @@ fun MainShellScreen(
         return
     }
 
+    // 6. Assign Tour Plan Screen (Manager & Admin)
     if (showAssignTourPlan && managerViewModel != null) {
         AssignTourPlanScreen(
             managerViewModel = managerViewModel,
@@ -270,7 +272,8 @@ fun MainShellScreen(
         return
     }
 
-    if (showActivityLogs && managerViewModel != null) {
+    // 7. Activity Logs Screen (ADMIN only)
+    if (showActivityLogs && isAdmin && managerViewModel != null) {
         ActivityLogsScreen(
             managerViewModel = managerViewModel,
             onBackClick = { showActivityLogs = false }
@@ -278,6 +281,7 @@ fun MainShellScreen(
         return
     }
 
+    // 8. MPO Chamber Progress Bottom Sheet (Manager & Admin)
     if (mpoChambersState?.mpo != null && managerViewModel != null) {
         MpoChamberProgressSheet(
             state = mpoChambersState,
@@ -285,7 +289,7 @@ fun MainShellScreen(
         )
     }
 
-    // 6. GPS-Verified Doctor Call Screen (Available for both MPO and Manager)
+    // 9. GPS-Verified Doctor Call Screen (Available for MPO, Manager, and Admin)
     val target = activeCall
     if (target != null) {
         DoctorCallScreen(
@@ -354,8 +358,10 @@ fun MainShellScreen(
                 },
                 actions = {
                     if (isManagerOrAdmin && managerViewModel != null && currentTab != MainTab.PROFILE) {
-                        IconButton(onClick = { showActivityLogs = true }) {
-                            Icon(Icons.Outlined.History, contentDescription = "Activity Logs")
+                        if (isAdmin) {
+                            IconButton(onClick = { showActivityLogs = true }) {
+                                Icon(Icons.Outlined.History, contentDescription = "Activity Logs")
+                            }
                         }
                         IconButton(
                             onClick = { managerViewModel.loadDashboard() },
@@ -390,6 +396,7 @@ fun MainShellScreen(
                 MainTab.HOME -> HomeTabContent(
                     session = session,
                     isManagerOrAdmin = isManagerOrAdmin,
+                    managerViewModel = managerViewModel,
                     managerUiState = managerUiState,
                     summary = summary,
                     tourPlans = tourPlans,
@@ -398,6 +405,7 @@ fun MainShellScreen(
                     draftCountByDoctorId = draftCountByDoctorId,
                     onCapturePrescriptionClick = { openBatchPrescriptionCamera(null) },
                     onOpenDraftPrescriptionsClick = { openDraftPrescriptions(null) },
+                    onOpenAssignTourPlanClick = { showAssignTourPlan = true },
                     onOpenApprovalsClick = { currentTab = MainTab.APPROVALS },
                     onOpenDoctorsClick = { currentTab = MainTab.DOCTORS },
                     onOpenSampleStocksClick = {
@@ -429,7 +437,6 @@ fun MainShellScreen(
                             activeCall = ActiveCallTarget(doctor = matchedDoctor, planId = plan.planId)
                         }
                     },
-                    onAssignTourPlanClick = { showAssignTourPlan = true },
                     onOpenMpoChamberProgress = { mpo ->
                         managerViewModel?.openMpoChamberProgress(mpo)
                     }
@@ -498,6 +505,7 @@ fun MainShellScreen(
 private fun HomeTabContent(
     session: UserSession,
     isManagerOrAdmin: Boolean,
+    managerViewModel: ManagerViewModel?,
     managerUiState: ManagerUiState?,
     summary: DashboardSummary,
     tourPlans: List<TourPlanEntity>,
@@ -506,13 +514,13 @@ private fun HomeTabContent(
     draftCountByDoctorId: Map<Int, Int>,
     onCapturePrescriptionClick: () -> Unit,
     onOpenDraftPrescriptionsClick: () -> Unit,
+    onOpenAssignTourPlanClick: () -> Unit,
     onOpenApprovalsClick: () -> Unit,
     onOpenDoctorsClick: () -> Unit,
     onOpenSampleStocksClick: () -> Unit,
     onOpenGiftItemsClick: () -> Unit,
     onOpenTasksClick: () -> Unit,
     onTourPlanClick: (TourPlanEntity) -> Unit,
-    onAssignTourPlanClick: () -> Unit,
     onOpenMpoChamberProgress: (MpoActivityDto) -> Unit
 ) {
     Column(
@@ -592,9 +600,9 @@ private fun HomeTabContent(
             }
         }
 
-        if (isManagerOrAdmin && managerUiState != null) {
+        if (isManagerOrAdmin && managerViewModel != null) {
             OutlinedButton(
-                onClick = onAssignTourPlanClick,
+                onClick = onOpenAssignTourPlanClick,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
@@ -676,7 +684,7 @@ private fun HomeTabContent(
                 )
             }
 
-            if (managerUiState.teamActivity.isNotEmpty()) {
+            if (managerUiState.teamActivity.isNotEmpty() && managerViewModel != null) {
                 Text(
                     text = "MPO Chamber Progress (Tap to Inspect)",
                     style = MaterialTheme.typography.titleSmall,
