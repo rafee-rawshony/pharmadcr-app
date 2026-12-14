@@ -15,9 +15,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.CameraAlt
-import androidx.compose.material.icons.outlined.FactCheck
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LocalHospital
 import androidx.compose.material.icons.outlined.Person
@@ -73,7 +73,7 @@ import kotlinx.coroutines.launch
 private enum class MainTab(val label: String, val icon: ImageVector) {
     HOME("Home", Icons.Outlined.Home),
     DOCTORS("Doctors", Icons.Outlined.LocalHospital),
-    VISITS("Visits", Icons.Outlined.FactCheck),
+    VISITS("Visits", Icons.AutoMirrored.Outlined.FactCheck),
     PROFILE("Profile", Icons.Outlined.Person)
 }
 
@@ -290,7 +290,7 @@ fun MainShellScreen(
                             openDraftPrescriptions(matchedDoctor)
                         } else if (isCalled) {
                             scope.launch {
-                                snackbarHostState.showSnackbar("You have already called this doctor today.")
+                                snackbarHostState.showSnackbar("You have already called this doctor in the current plan.")
                             }
                         } else {
                             activeCall = ActiveCallTarget(doctor = matchedDoctor, planId = plan.planId)
@@ -468,7 +468,7 @@ private fun HomeTabContent(
         }
 
         Text(
-            text = "Today's Tour Plan",
+            text = "Active Tour Plan",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold
         )
@@ -509,7 +509,7 @@ private fun HomeTabContent(
                             )
                             val subtitle = when {
                                 isCompleted && pendingDrafts > 0 -> "$pendingDrafts draft Rx pending — tap to submit"
-                                isCompleted -> "Called today"
+                                isCompleted -> "Called"
                                 else -> "Tap to start GPS chamber call"
                             }
                             Text(

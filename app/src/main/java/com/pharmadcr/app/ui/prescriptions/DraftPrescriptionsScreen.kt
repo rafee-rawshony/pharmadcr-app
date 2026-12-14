@@ -290,14 +290,14 @@ private fun DraftTaggingDetailScreen(
     onBackClick: () -> Unit,
     onDraftSubmitted: (String) -> Unit
 ) {
-    val visitedDoctorsToday by prescriptionViewModel.visitedDoctorsToday.collectAsState()
-    val calledDoctorIdsToday by prescriptionViewModel.calledDoctorIdsToday.collectAsState()
     val doctorQuery by prescriptionViewModel.doctorSearchQuery.collectAsState()
     val filteredDoctors by prescriptionViewModel.filteredDoctors.collectAsState()
     val lastAssignedDoctor by prescriptionViewModel.lastAssignedDoctor.collectAsState()
     val allProducts by prescriptionViewModel.allProducts.collectAsState()
     val productQuery by prescriptionViewModel.productSearchQuery.collectAsState()
     val filteredProducts by prescriptionViewModel.filteredProducts.collectAsState()
+    val visitedDoctorsToday by prescriptionViewModel.visitedDoctorsToday.collectAsState()
+    val calledDoctorIdsToday by prescriptionViewModel.calledDoctorIdsToday.collectAsState()
 
     var showZoomViewer by remember { mutableStateOf(false) }
     var showDoctorPicker by remember { mutableStateOf(taggingState.selectedDoctor == null) }
@@ -391,14 +391,14 @@ private fun DraftTaggingDetailScreen(
                 }
             }
 
-            // 2. Doctor Selection (Locked strictly to doctors visited TODAY)
+            // 2. Doctor Selection (Locked strictly to doctors visited in active plan)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Doctor (Visited Today) *",
+                    text = "Doctor (Visited in Active Plan) *",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -417,7 +417,7 @@ private fun DraftTaggingDetailScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "No doctor visited today. Complete a Doctor Call first before submitting this prescription.",
+                        text = "No visited doctor in the active tour plan yet. Complete a Doctor Call first before submitting.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         modifier = Modifier.padding(12.dp)
@@ -469,7 +469,7 @@ private fun DraftTaggingDetailScreen(
                     OutlinedTextField(
                         value = doctorQuery,
                         onValueChange = prescriptionViewModel::onDoctorSearchQueryChange,
-                        placeholder = { Text("Search today's visited doctor...") },
+                        placeholder = { Text("Search visited doctor...") },
                         leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                         trailingIcon = {
                             if (doctorQuery.isNotEmpty()) {

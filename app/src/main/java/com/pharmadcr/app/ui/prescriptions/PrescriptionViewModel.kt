@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.format.DateTimeFormatter
 
 data class DraftTaggingUiState(
     val editingDraft: PendingPrescriptionEntity? = null,
@@ -59,14 +60,18 @@ class PrescriptionViewModel(
     private val _taggingState = MutableStateFlow(DraftTaggingUiState())
     val taggingState: StateFlow<DraftTaggingUiState> = _taggingState.asStateFlow()
 
-    val calledDoctorIdsToday: StateFlow<Set<Int>> =
+    // Doctors visited in the current active Tour Plan cycle (until Manager assigns a new list)
+    val calledDoctorIdsToday: StateFlow<Set<Int>> = combine(
+        syncRepository.tourPlansFlow,
         prescriptionRepository.calledDoctorIdsTodayFlow
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+    ) { tourPlans, calledIds ->
+        calledIds
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
     val allDoctors: StateFlow<List<DoctorEntity>> = syncRepository.doctorsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    // Only doctors visited TODAY are eligible for prescription submission
+    // Only doctors visited in the active Tour Plan cycle are eligible for prescription submission
     val visitedDoctorsToday: StateFlow<List<DoctorEntity>> = combine(
         syncRepository.doctorsFlow,
         calledDoctorIdsToday
@@ -181,7 +186,6 @@ class PrescriptionViewModel(
         }
     }
 
-    // Only pre-selects a doctor if that doctor has been visited today
     fun openDraftForTagging(draft: PendingPrescriptionEntity) {
         val calledIds = calledDoctorIdsToday.value
         val candidateDoctor = when {
@@ -223,7 +227,7 @@ class PrescriptionViewModel(
     fun selectDoctorForDraft(doctor: DoctorEntity) {
         if (!calledDoctorIdsToday.value.contains(doctor.doctorId)) {
             _taggingState.update {
-                it.copy(errorMessage = "Complete a Doctor Call with ${doctor.fullName} today first.")
+                it.copy(errorMessage = "Complete a Doctor Call with ${doctor.fullName} first.")
             }
             return
         }
@@ -261,9 +265,9 @@ class PrescriptionViewModel(
 
         val validationError = when {
             doctor == null || doctor.doctorId <= 0 ->
-                "Please select a doctor you visited today."
+                "Please select a visited doctor from the active tour plan."
             !calledDoctorIdsToday.value.contains(doctor.doctorId) ->
-                "You must complete a Doctor Call with ${doctor.fullName} today before submitting."
+                "Complete a Doctor Call with ${doctor.fullName} before submitting."
             s.selectedProductIds.isEmpty() ->
                 "Please search and select at least one medicine."
             else -> null

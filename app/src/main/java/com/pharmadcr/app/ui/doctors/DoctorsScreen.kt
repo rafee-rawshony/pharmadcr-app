@@ -230,7 +230,7 @@ private fun DoctorListItem(
                                 modifier = Modifier.size(16.dp)
                             )
                         },
-                        label = { Text("Called Today") }
+                        label = { Text("Called") }
                     )
                 } else if (hasGps) {
                     Spacer(modifier = Modifier.width(8.dp))
@@ -322,7 +322,7 @@ private fun DoctorDetailSheetContent(
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        // 1. Start Doctor Call / Already Called Today
+        // 1. Start Doctor Call / Already Called
         Button(
             onClick = onStartVisitClick,
             enabled = !isCalledToday,
@@ -336,7 +336,7 @@ private fun DoctorDetailSheetContent(
                 modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Text(if (isCalledToday) "Already Called Today" else "Start Doctor Call (GPS Verify)")
+            Text(if (isCalledToday) "Already Called" else "Start Doctor Call (GPS Verify)")
         }
 
         // 2. Capture Prescription

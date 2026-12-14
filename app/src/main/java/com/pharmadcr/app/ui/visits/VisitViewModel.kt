@@ -20,7 +20,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -70,7 +69,6 @@ class VisitViewModel(
     val products: StateFlow<List<ProductEntity>> = syncRepository.productsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    // Filters 500+ products quickly by brand name, generic name, or strength
     val filteredProducts: StateFlow<List<ProductEntity>> = combine(
         syncRepository.productsFlow,
         _productSearchQuery
@@ -96,13 +94,31 @@ class VisitViewModel(
     val visits: StateFlow<List<PendingVisitEntity>> = visitRepository.allVisitsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    // Tracks doctors already called today so an MPO can call each doctor only once per day
-    val calledDoctorIdsToday: StateFlow<Set<Int>> = visitRepository.allVisitsFlow
-        .map { list ->
-            val today = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
-            list.filter { it.visitDate == today }.map { it.doctorId }.toSet()
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+    // Tracks doctors already called in the Manager's current active Tour Plan list
+    // Remains active across days until Manager assigns a new Tour Plan list
+    val calledDoctorIdsToday: StateFlow<Set<Int>> = combine(
+        syncRepository.tourPlansFlow,
+        visitRepository.allVisitsFlow
+    ) { tourPlans, visitList ->
+        val tourPlanDoctorIds = tourPlans.map { it.doctorId }.toSet()
+        val visitedPlanIds = visitList.mapNotNull { it.planId }.toSet()
+
+        val completedPlanDoctorIds = tourPlans
+            .filter {
+                it.status.equals("COMPLETED", ignoreCase = true) ||
+                    visitedPlanIds.contains(it.planId)
+            }
+            .map { it.doctorId }
+            .toSet()
+
+        val today = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
+        val extraTodayCalledDoctorIds = visitList
+            .filter { it.visitDate == today && !tourPlanDoctorIds.contains(it.doctorId) }
+            .map { it.doctorId }
+            .toSet()
+
+        completedPlanDoctorIds + extraTodayCalledDoctorIds
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
     fun resetCallForm() {
         _callState.value = DoctorCallUiState(visitShift = defaultVisitShift())
@@ -248,7 +264,7 @@ class VisitViewModel(
 
         if (calledDoctorIdsToday.value.contains(doctor.doctorId)) {
             _callState.update {
-                it.copy(submitError = "You have already completed a call with this doctor today.")
+                it.copy(submitError = "You have already completed a call with this doctor in the current plan.")
             }
             return
         }
