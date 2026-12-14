@@ -9,7 +9,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import com.pharmadcr.app.data.remote.RetrofitClient
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.pharmadcr.app.PharmaDcrApp
 import com.pharmadcr.app.ui.auth.AuthViewModel
 import com.pharmadcr.app.ui.auth.ChangePasswordScreen
 import com.pharmadcr.app.ui.auth.LoginScreen
@@ -17,6 +19,7 @@ import com.pharmadcr.app.ui.auth.SessionState
 import com.pharmadcr.app.ui.doctors.AddDoctorViewModel
 import com.pharmadcr.app.ui.doctors.DoctorsViewModel
 import com.pharmadcr.app.ui.main.MainShellScreen
+import com.pharmadcr.app.ui.manager.ManagerViewModel
 import com.pharmadcr.app.ui.prescriptions.PrescriptionViewModel
 import com.pharmadcr.app.ui.sync.SyncViewModel
 import com.pharmadcr.app.ui.visits.VisitViewModel
@@ -66,31 +69,28 @@ fun AppNavigation(
                 syncViewModel.refreshSilently()
             }
 
+            val context = LocalContext.current
+            val api = (context.applicationContext as PharmaDcrApp).api
+
             val isManagerOrAdmin = state.session.role.equals("MANAGER", ignoreCase = true) ||
                 state.session.role.equals("ADMIN", ignoreCase = true)
 
-            if (isManagerOrAdmin) {
-                val context = androidx.compose.ui.platform.LocalContext.current
-                val api = (context.applicationContext as com.pharmadcr.app.PharmaDcrApp).api
-                val managerViewModel: com.pharmadcr.app.ui.manager.ManagerViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
-                    factory = com.pharmadcr.app.ui.manager.ManagerViewModel.Factory(api = api)
-                )
-                com.pharmadcr.app.ui.manager.ManagerShellScreen(
-                    session = state.session,
-                    managerViewModel = managerViewModel,
-                    onLogoutClick = authViewModel::logout
-                )
+            val managerViewModel: ManagerViewModel? = if (isManagerOrAdmin) {
+                viewModel(factory = ManagerViewModel.Factory(api = api))
             } else {
-                MainShellScreen(
-                    session = state.session,
-                    syncViewModel = syncViewModel,
-                    doctorsViewModel = doctorsViewModel,
-                    addDoctorViewModel = addDoctorViewModel,
-                    visitViewModel = visitViewModel,
-                    prescriptionViewModel = prescriptionViewModel,
-                    onLogoutClick = authViewModel::logout
-                )
+                null
             }
+
+            MainShellScreen(
+                session = state.session,
+                syncViewModel = syncViewModel,
+                doctorsViewModel = doctorsViewModel,
+                addDoctorViewModel = addDoctorViewModel,
+                visitViewModel = visitViewModel,
+                prescriptionViewModel = prescriptionViewModel,
+                managerViewModel = managerViewModel,
+                onLogoutClick = authViewModel::logout
+            )
         }
     }
 }

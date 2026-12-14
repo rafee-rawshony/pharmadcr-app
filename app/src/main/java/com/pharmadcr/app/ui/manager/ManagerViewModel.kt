@@ -39,11 +39,14 @@ class ManagerViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
 
-            val dashboardDeferred = async { runCatching { api.getManagerDashboard() }.getOrNull() }
-            val pendingDeferred = async { runCatching { api.getPendingDoctorRequests() }.getOrNull() }
+            val dashboardDeferred = async { runCatching { api.getManagerDashboard() } }
+            val pendingDeferred = async { runCatching { api.getPendingDoctorRequests() } }
 
-            val dashboardResp = dashboardDeferred.await()
-            val pendingResp = pendingDeferred.await()
+            val dashboardResult = dashboardDeferred.await()
+            val pendingResult = pendingDeferred.await()
+
+            val dashboardResp = dashboardResult.getOrNull()
+            val pendingResp = pendingResult.getOrNull()
 
             val dashData = if (dashboardResp?.isSuccessful == true && dashboardResp.body()?.success == true) {
                 dashboardResp.body()?.data
@@ -68,10 +71,14 @@ class ManagerViewModel(
                 }
             }
 
-            val error = if (dashData == null && pendingResp?.isSuccessful != true) {
-                "Could not sync latest manager data. Pull or tap Refresh to retry."
-            } else {
-                null
+            val error = when {
+                dashData != null || (pendingResp?.isSuccessful == true) -> null
+                dashboardResp?.code() == 404 || pendingResp?.code() == 404 ->
+                    "Manager endpoints (/api/v1/manager/dashboard) are not deployed on backend yet (404)."
+                dashboardResult.exceptionOrNull() != null ->
+                    "Offline or server unreachable. Tap Refresh when online."
+                else ->
+                    "Could not load manager summary (HTTP ${dashboardResp?.code() ?: pendingResp?.code() ?: "Error"})."
             }
 
             _uiState.update {
