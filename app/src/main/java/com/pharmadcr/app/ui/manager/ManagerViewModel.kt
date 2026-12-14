@@ -1,0 +1,171 @@
+package com.pharmadcr.app.ui.manager
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.pharmadcr.app.data.remote.PharmaDcrApi
+import com.pharmadcr.app.data.remote.dto.DoctorApprovalRequest
+import com.pharmadcr.app.data.remote.dto.ManagerSummaryDto
+import com.pharmadcr.app.data.remote.dto.MpoActivityDto
+import com.pharmadcr.app.data.remote.dto.PendingDoctorRequestDto
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class ManagerUiState(
+    val isLoading: Boolean = false,
+    val summary: ManagerSummaryDto = ManagerSummaryDto(),
+    val teamActivity: List<MpoActivityDto> = emptyList(),
+    val pendingDoctors: List<PendingDoctorRequestDto> = emptyList(),
+    val isActionSubmitting: Boolean = false,
+    val errorMessage: String? = null
+)
+
+class ManagerViewModel(
+    private val api: PharmaDcrApi
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(ManagerUiState())
+    val uiState: StateFlow<ManagerUiState> = _uiState.asStateFlow()
+
+    init {
+        loadDashboard()
+    }
+
+    fun loadDashboard() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+
+            val dashboardDeferred = async { runCatching { api.getManagerDashboard() }.getOrNull() }
+            val pendingDeferred = async { runCatching { api.getPendingDoctorRequests() }.getOrNull() }
+
+            val dashboardResp = dashboardDeferred.await()
+            val pendingResp = pendingDeferred.await()
+
+            val dashData = if (dashboardResp?.isSuccessful == true && dashboardResp.body()?.success == true) {
+                dashboardResp.body()?.data
+            } else {
+                null
+            }
+
+            val pendingList = when {
+                pendingResp?.isSuccessful == true && pendingResp.body()?.success == true -> {
+                    val body = pendingResp.body()!!
+                    body.data ?: body.doctors
+                }
+                dashData != null -> dashData.pendingDoctors
+                else -> emptyList()
+            }
+
+            val computedSummary = (dashData?.summary ?: ManagerSummaryDto()).let { s ->
+                if (s.pendingDoctors == 0 && pendingList.isNotEmpty()) {
+                    s.copy(pendingDoctors = pendingList.size)
+                } else {
+                    s
+                }
+            }
+
+            val error = if (dashData == null && pendingResp?.isSuccessful != true) {
+                "Could not sync latest manager data. Pull or tap Refresh to retry."
+            } else {
+                null
+            }
+
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    summary = computedSummary,
+                    teamActivity = dashData?.teamActivity ?: emptyList(),
+                    pendingDoctors = pendingList,
+                    errorMessage = error
+                )
+            }
+        }
+    }
+
+    fun approveDoctor(
+        doctor: PendingDoctorRequestDto,
+        onResult: (String) -> Unit
+    ) {
+        submitDoctorVerification(
+            doctor = doctor,
+            action = "APPROVED",
+            rejectionReason = null,
+            onResult = onResult
+        )
+    }
+
+    fun rejectDoctor(
+        doctor: PendingDoctorRequestDto,
+        reason: String,
+        onResult: (String) -> Unit
+    ) {
+        submitDoctorVerification(
+            doctor = doctor,
+            action = "REJECTED",
+            rejectionReason = reason.trim().ifEmpty { "Rejected by manager" },
+            onResult = onResult
+        )
+    }
+
+    private fun submitDoctorVerification(
+        doctor: PendingDoctorRequestDto,
+        action: String,
+        rejectionReason: String?,
+        onResult: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isActionSubmitting = true, errorMessage = null) }
+
+            try {
+                val response = api.verifyDoctorRequest(
+                    DoctorApprovalRequest(
+                        doctorId = doctor.doctorId,
+                        action = action,
+                        status = action,
+                        rejectionReason = rejectionReason
+                    )
+                )
+
+                if (response.isSuccessful && response.body()?.success == true) {
+                    _uiState.update { state ->
+                        val remaining = state.pendingDoctors.filterNot { it.doctorId == doctor.doctorId }
+                        state.copy(
+                            isActionSubmitting = false,
+                            pendingDoctors = remaining,
+                            summary = state.summary.copy(pendingDoctors = remaining.size)
+                        )
+                    }
+                    val label = if (action == "APPROVED") "approved" else "rejected"
+                    onResult("${doctor.fullName} $label successfully.")
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            isActionSubmitting = false,
+                            errorMessage = response.body()?.message ?: "Action failed (${response.code()})"
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isActionSubmitting = false,
+                        errorMessage = e.message ?: "Network error while updating doctor status"
+                    )
+                }
+            }
+        }
+    }
+
+    class Factory(
+        private val api: PharmaDcrApi
+    ) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return ManagerViewModel(api = api) as T
+        }
+    }
+}

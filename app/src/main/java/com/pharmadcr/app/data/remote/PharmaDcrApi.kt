@@ -69,4 +69,15 @@ interface PharmaDcrApi {
     suspend fun syncPrescriptions(
         @Body request: PrescriptionSyncRequest
     ): Response<PrescriptionSyncResponse>
+
+    @GET("api/v1/manager/dashboard")
+    suspend fun getManagerDashboard(): Response<com.pharmadcr.app.data.remote.dto.ManagerDashboardResponse>
+
+    @GET("api/v1/doctors/pending")
+    suspend fun getPendingDoctorRequests(): Response<com.pharmadcr.app.data.remote.dto.PendingDoctorsResponse>
+
+    @POST("api/v1/doctors/verify")
+    suspend fun verifyDoctorRequest(
+        @Body request: com.pharmadcr.app.data.remote.dto.DoctorApprovalRequest
+    ): Response<com.pharmadcr.app.data.remote.dto.BasicApiResponse>
 }

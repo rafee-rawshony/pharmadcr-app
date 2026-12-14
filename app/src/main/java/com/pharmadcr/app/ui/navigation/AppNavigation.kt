@@ -9,6 +9,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.pharmadcr.app.data.remote.RetrofitClient
 import com.pharmadcr.app.ui.auth.AuthViewModel
 import com.pharmadcr.app.ui.auth.ChangePasswordScreen
 import com.pharmadcr.app.ui.auth.LoginScreen
@@ -65,15 +66,31 @@ fun AppNavigation(
                 syncViewModel.refreshSilently()
             }
 
-            MainShellScreen(
-                session = state.session,
-                syncViewModel = syncViewModel,
-                doctorsViewModel = doctorsViewModel,
-                addDoctorViewModel = addDoctorViewModel,
-                visitViewModel = visitViewModel,
-                prescriptionViewModel = prescriptionViewModel,
-                onLogoutClick = authViewModel::logout
-            )
+            val isManagerOrAdmin = state.session.role.equals("MANAGER", ignoreCase = true) ||
+                state.session.role.equals("ADMIN", ignoreCase = true)
+
+            if (isManagerOrAdmin) {
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val api = (context.applicationContext as com.pharmadcr.app.PharmaDcrApp).api
+                val managerViewModel: com.pharmadcr.app.ui.manager.ManagerViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
+                    factory = com.pharmadcr.app.ui.manager.ManagerViewModel.Factory(api = api)
+                )
+                com.pharmadcr.app.ui.manager.ManagerShellScreen(
+                    session = state.session,
+                    managerViewModel = managerViewModel,
+                    onLogoutClick = authViewModel::logout
+                )
+            } else {
+                MainShellScreen(
+                    session = state.session,
+                    syncViewModel = syncViewModel,
+                    doctorsViewModel = doctorsViewModel,
+                    addDoctorViewModel = addDoctorViewModel,
+                    visitViewModel = visitViewModel,
+                    prescriptionViewModel = prescriptionViewModel,
+                    onLogoutClick = authViewModel::logout
+                )
+            }
         }
     }
 }
