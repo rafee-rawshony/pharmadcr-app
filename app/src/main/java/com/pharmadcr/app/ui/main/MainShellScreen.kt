@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.CameraAlt
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.HowToReg
 import androidx.compose.material.icons.outlined.LocalHospital
@@ -60,15 +61,18 @@ import androidx.compose.ui.unit.dp
 import com.pharmadcr.app.data.local.UserSession
 import com.pharmadcr.app.data.local.db.DoctorEntity
 import com.pharmadcr.app.data.local.db.TourPlanEntity
+import com.pharmadcr.app.data.remote.dto.MpoActivityDto
 import com.pharmadcr.app.ui.camera.InAppCameraScreen
 import com.pharmadcr.app.ui.doctors.AddDoctorScreen
 import com.pharmadcr.app.ui.doctors.AddDoctorViewModel
 import com.pharmadcr.app.ui.doctors.DoctorsScreen
 import com.pharmadcr.app.ui.doctors.DoctorsViewModel
+import com.pharmadcr.app.ui.manager.ActivityLogsScreen
 import com.pharmadcr.app.ui.manager.AssignTourPlanScreen
 import com.pharmadcr.app.ui.manager.ManagerApprovalsTabContent
 import com.pharmadcr.app.ui.manager.ManagerUiState
 import com.pharmadcr.app.ui.manager.ManagerViewModel
+import com.pharmadcr.app.ui.manager.MpoChamberProgressSheet
 import com.pharmadcr.app.ui.prescriptions.DraftPrescriptionsScreen
 import com.pharmadcr.app.ui.prescriptions.PrescriptionViewModel
 import com.pharmadcr.app.ui.stock.StockInventoryScreen
@@ -126,6 +130,7 @@ fun MainShellScreen(
     var showStockInventory by rememberSaveable { mutableStateOf(false) }
     var stockInitialTab by rememberSaveable { mutableIntStateOf(0) }
     var showAssignTourPlan by rememberSaveable { mutableStateOf(false) }
+    var showActivityLogs by rememberSaveable { mutableStateOf(false) }
 
     // Batch prescription camera & draft tagging states
     var showBatchCamera by rememberSaveable { mutableStateOf(false) }
@@ -145,6 +150,7 @@ fun MainShellScreen(
     val unassignedDraftCount by prescriptionViewModel.unassignedDraftCount.collectAsState()
     val capturedInSessionCount by prescriptionViewModel.capturedInSessionCount.collectAsState()
     val managerUiState = managerViewModel?.uiState?.collectAsState()?.value
+    val mpoChambersState = managerViewModel?.mpoChambersState?.collectAsState()?.value
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -264,6 +270,21 @@ fun MainShellScreen(
         return
     }
 
+    if (showActivityLogs && managerViewModel != null) {
+        ActivityLogsScreen(
+            managerViewModel = managerViewModel,
+            onBackClick = { showActivityLogs = false }
+        )
+        return
+    }
+
+    if (mpoChambersState?.mpo != null && managerViewModel != null) {
+        MpoChamberProgressSheet(
+            state = mpoChambersState,
+            onDismiss = { managerViewModel.closeMpoChamberProgress() }
+        )
+    }
+
     // 6. GPS-Verified Doctor Call Screen (Available for both MPO and Manager)
     val target = activeCall
     if (target != null) {
@@ -333,6 +354,9 @@ fun MainShellScreen(
                 },
                 actions = {
                     if (isManagerOrAdmin && managerViewModel != null && currentTab != MainTab.PROFILE) {
+                        IconButton(onClick = { showActivityLogs = true }) {
+                            Icon(Icons.Outlined.History, contentDescription = "Activity Logs")
+                        }
                         IconButton(
                             onClick = { managerViewModel.loadDashboard() },
                             enabled = managerUiState?.isLoading != true
@@ -405,7 +429,10 @@ fun MainShellScreen(
                             activeCall = ActiveCallTarget(doctor = matchedDoctor, planId = plan.planId)
                         }
                     },
-                    onAssignTourPlanClick = { showAssignTourPlan = true }
+                    onAssignTourPlanClick = { showAssignTourPlan = true },
+                    onOpenMpoChamberProgress = { mpo ->
+                        managerViewModel?.openMpoChamberProgress(mpo)
+                    }
                 )
 
                 MainTab.APPROVALS -> ManagerApprovalsTabContent(
@@ -485,7 +512,8 @@ private fun HomeTabContent(
     onOpenGiftItemsClick: () -> Unit,
     onOpenTasksClick: () -> Unit,
     onTourPlanClick: (TourPlanEntity) -> Unit,
-    onAssignTourPlanClick: () -> Unit
+    onAssignTourPlanClick: () -> Unit,
+    onOpenMpoChamberProgress: (MpoActivityDto) -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -646,6 +674,55 @@ private fun HomeTabContent(
                     count = managerUiState.summary.totalMpos,
                     modifier = Modifier.weight(1f)
                 )
+            }
+
+            if (managerUiState.teamActivity.isNotEmpty()) {
+                Text(
+                    text = "MPO Chamber Progress (Tap to Inspect)",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                managerUiState.teamActivity.forEach { mpo ->
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenMpoChamberProgress(mpo) }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = mpo.fullName,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                val sub = listOfNotNull(
+                                    mpo.territoryName?.takeIf { it.isNotBlank() },
+                                    "${mpo.visitCount} Calls • ${mpo.prescriptionCount} Rx"
+                                ).joinToString(" • ")
+                                Text(
+                                    text = sub,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            AssistChip(
+                                onClick = { onOpenMpoChamberProgress(mpo) },
+                                label = {
+                                    Text("${mpo.visitedChambers}/${mpo.assignedChambers} Visited")
+                                }
+                            )
+                        }
+                    }
+                }
             }
         }
 

@@ -85,4 +85,17 @@ interface PharmaDcrApi {
     suspend fun assignTourPlan(
         @Body request: com.pharmadcr.app.data.remote.dto.AssignTourPlanRequest
     ): Response<com.pharmadcr.app.data.remote.dto.BasicApiResponse>
+
+    @GET("/api/v1/manager/mpo/{mpoId}/chambers")
+    suspend fun getMpoChamberProgress(
+        @retrofit2.http.Path("mpoId") mpoId: Int
+    ): Response<com.pharmadcr.app.data.remote.dto.MpoChambersResponse>
+
+    @GET("/api/v1/logs")
+    suspend fun getActivityLogs(
+        @retrofit2.http.Query("source_platform") sourcePlatform: String? = null,
+        @retrofit2.http.Query("search") search: String? = null,
+        @retrofit2.http.Query("page") page: Int = 1,
+        @retrofit2.http.Query("limit") limit: Int = 40
+    ): Response<com.pharmadcr.app.data.remote.dto.ActivityLogsResponse>
 }

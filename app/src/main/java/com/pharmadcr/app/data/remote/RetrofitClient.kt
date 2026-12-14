@@ -23,6 +23,12 @@ object RetrofitClient {
 
         // Extra timeout helps handle slow mobile networks or server cold starts
         val okHttpClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val request = chain.request().newBuilder()
+                    .header("x-client-type", "APP")
+                    .build()
+                chain.proceed(request)
+            }
             .addInterceptor(AuthInterceptor(sessionManager))
             .addInterceptor(loggingInterceptor)
             .connectTimeout(30, TimeUnit.SECONDS)

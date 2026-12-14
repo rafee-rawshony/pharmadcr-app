@@ -5,10 +5,13 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.pharmadcr.app.data.remote.PharmaDcrApi
 import com.pharmadcr.app.data.remote.dto.ActiveTourPlanAssignmentDto
+import com.pharmadcr.app.data.remote.dto.ActivityLogItemDto
 import com.pharmadcr.app.data.remote.dto.AssignTourPlanRequest
 import com.pharmadcr.app.data.remote.dto.DoctorApprovalRequest
 import com.pharmadcr.app.data.remote.dto.ManagerSummaryDto
 import com.pharmadcr.app.data.remote.dto.MpoActivityDto
+import com.pharmadcr.app.data.remote.dto.MpoChamberItemDto
+import com.pharmadcr.app.data.remote.dto.MpoChamberSummaryDto
 import com.pharmadcr.app.data.remote.dto.PendingDoctorRequestDto
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,6 +21,24 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+
+data class MpoChambersUiState(
+    val mpo: MpoActivityDto? = null,
+    val isLoading: Boolean = false,
+    val summary: MpoChamberSummaryDto = MpoChamberSummaryDto(),
+    val visitedChambers: List<MpoChamberItemDto> = emptyList(),
+    val notVisitedChambers: List<MpoChamberItemDto> = emptyList(),
+    val errorMessage: String? = null
+)
+
+data class LogsUiState(
+    val isLoading: Boolean = false,
+    val platformFilter: String = "ALL", // "ALL", "APP", "WEB"
+    val searchQuery: String = "",
+    val totalCount: Int = 0,
+    val logs: List<ActivityLogItemDto> = emptyList(),
+    val errorMessage: String? = null
+)
 
 data class ManagerUiState(
     val isLoading: Boolean = false,
@@ -36,7 +57,12 @@ class ManagerViewModel(
     private val _uiState = MutableStateFlow(ManagerUiState())
     val uiState: StateFlow<ManagerUiState> = _uiState.asStateFlow()
 
-    // Increments whenever a doctor is approved so local master data syncs immediately
+    private val _mpoChambersState = MutableStateFlow(MpoChambersUiState())
+    val mpoChambersState: StateFlow<MpoChambersUiState> = _mpoChambersState.asStateFlow()
+
+    private val _logsState = MutableStateFlow(LogsUiState())
+    val logsState: StateFlow<LogsUiState> = _logsState.asStateFlow()
+
     private val _approvalCount = MutableStateFlow(0)
     val approvalCount: StateFlow<Int> = _approvalCount.asStateFlow()
 
@@ -113,6 +139,106 @@ class ManagerViewModel(
         }
     }
 
+    fun openMpoChamberProgress(mpo: MpoActivityDto) {
+        _mpoChambersState.value = MpoChambersUiState(
+            mpo = mpo,
+            isLoading = true,
+            summary = MpoChamberSummaryDto(
+                totalAssigned = mpo.assignedChambers,
+                visitedCount = mpo.visitedChambers,
+                notVisitedCount = mpo.pendingChambers
+            )
+        )
+
+        viewModelScope.launch {
+            try {
+                val response = api.getMpoChamberProgress(mpo.mpoId)
+                val body = response.body()
+                if (response.isSuccessful && body?.success == true) {
+                    _mpoChambersState.update {
+                        it.copy(
+                            isLoading = false,
+                            summary = body.summary,
+                            visitedChambers = body.visitedChambers,
+                            notVisitedChambers = body.notVisitedChambers,
+                            errorMessage = null
+                        )
+                    }
+                } else {
+                    _mpoChambersState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = body?.message ?: "Could not load chamber progress (${response.code()})"
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                _mpoChambersState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = e.message ?: "Network error while loading chamber progress"
+                    )
+                }
+            }
+        }
+    }
+
+    fun closeMpoChamberProgress() {
+        _mpoChambersState.value = MpoChambersUiState()
+    }
+
+    fun loadActivityLogs() {
+        val current = _logsState.value
+        val platformParam = if (current.platformFilter == "ALL") null else current.platformFilter
+        val searchParam = current.searchQuery.trim().ifEmpty { null }
+
+        viewModelScope.launch {
+            _logsState.update { it.copy(isLoading = true, errorMessage = null) }
+            try {
+                val response = api.getActivityLogs(
+                    sourcePlatform = platformParam,
+                    search = searchParam,
+                    page = 1,
+                    limit = 50
+                )
+                val body = response.body()
+                if (response.isSuccessful && body?.success == true) {
+                    _logsState.update {
+                        it.copy(
+                            isLoading = false,
+                            totalCount = body.total,
+                            logs = body.logs,
+                            errorMessage = null
+                        )
+                    }
+                } else {
+                    _logsState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = body?.message ?: "Could not load activity logs (${response.code()})"
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                _logsState.update {
+                    it.copy(
+                        isLoading = false,
+                        errorMessage = e.message ?: "Network error while loading logs"
+                    )
+                }
+            }
+        }
+    }
+
+    fun onLogPlatformFilterChange(filter: String) {
+        _logsState.update { it.copy(platformFilter = filter) }
+        loadActivityLogs()
+    }
+
+    fun onLogSearchQueryChange(query: String) {
+        _logsState.update { it.copy(searchQuery = query) }
+    }
+
     fun approveDoctor(
         doctor: PendingDoctorRequestDto,
         onResult: (String) -> Unit
@@ -149,9 +275,8 @@ class ManagerViewModel(
             return
         }
 
-        // Prevent assigning a doctor chamber that is already assigned in the active cycle
         val existingMap = _uiState.value.activeAssignments
-            .filter { !it.status.equals("COMPLETED", ignoreCase = true) }
+            .filter { !it.status.equals("COMPLETED", ignoreCase = true) && !it.status.equals("VISITED", ignoreCase = true) }
             .associateBy { it.doctorId }
 
         val conflictingId = doctorIds.firstOrNull { existingMap.containsKey(it) }
@@ -201,7 +326,6 @@ class ManagerViewModel(
                         )
                     }
 
-                    // Sync with server in background to keep active_tour_plans up to date
                     loadDashboard()
 
                     val msg = if (skippedCount > 0) {
