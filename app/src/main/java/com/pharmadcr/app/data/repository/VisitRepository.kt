@@ -62,16 +62,38 @@ class VisitRepository(
             syncStatus = "PENDING"
         )
 
-        // Save immediately so field work is never lost even without internet
-        pendingSyncDao.insertPendingVisit(visitEntity)
+        // Try immediate upload to server
+        val payload = VisitPayloadDto(
+            visitId = visitEntity.clientUuid,
+            doctorId = doctorId,
+            planId = planId,
+            visitDate = visitDate,
+            visitShift = visitShift,
+            distanceMeters = distanceMeters,
+            remarks = remarks?.trim()?.takeIf { it.isNotEmpty() },
+            items = productItems,
+            giftItems = giftItems
+        )
 
-        if (planId != null) {
-            masterDataDao.updateTourPlanStatus(planId, "COMPLETED")
+        val directUploadResult = try {
+            val response = api.syncVisits(VisitSyncRequest(visits = listOf(payload)))
+            response.isSuccessful && response.body()?.success == true
+        } catch (_: Exception) {
+            false
         }
 
-        // Try immediate upload; if offline, schedule silent background upload
-        val uploaded = uploadPendingVisits()
-        if (!uploaded) {
+        if (directUploadResult) {
+            val completedEntity = visitEntity.copy(syncStatus = "SYNCED")
+            pendingSyncDao.insertPendingVisit(completedEntity)
+            if (planId != null) {
+                masterDataDao.updateTourPlanStatus(planId, "COMPLETED")
+            }
+            syncRepository.syncMasterData()
+        } else {
+            pendingSyncDao.insertPendingVisit(visitEntity)
+            if (planId != null) {
+                masterDataDao.updateTourPlanStatus(planId, "COMPLETED")
+            }
             AutoSyncScheduler.enqueueWhenOnline(appContext)
         }
 
@@ -108,6 +130,7 @@ class VisitRepository(
         return try {
             val response = api.syncVisits(VisitSyncRequest(visits = payloads))
             if (response.isSuccessful && response.body()?.success == true) {
+                // Update local status instead of deleting since we don't have a delete method
                 unsynced.forEach { entity ->
                     pendingSyncDao.updateVisitSyncStatus(entity.clientUuid, "SYNCED")
                 }

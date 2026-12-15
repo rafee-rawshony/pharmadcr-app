@@ -21,12 +21,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.FactCheck
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -107,6 +110,44 @@ fun VisitsScreen(
             )
         }
 
+        // Sync banner if there are any pending items
+        val hasPendingVisits = visits.any { it.syncStatus.equals("PENDING", ignoreCase = true) }
+        val hasPendingPrescriptions = submittedPrescriptions.any { it.syncStatus.equals("PENDING", ignoreCase = true) }
+
+        if (hasPendingVisits || hasPendingPrescriptions) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Offline Data Pending",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Some items wait for connection",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    Button(onClick = { /* Will be handled by auto-sync when online */ }) {
+                        Icon(Icons.Outlined.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Sync Now")
+                    }
+                }
+            }
+        }
+
         if (selectedSubTab == 0) {
             DoctorCallsList(visits = visits)
         } else {
@@ -146,7 +187,7 @@ private fun DoctorCallsList(visits: List<PendingVisitEntity>) {
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "Select a doctor from Today's Tour Plan or Doctors tab to start a call.",
+                    text = "Select a doctor from Active Call Plan or Doctors tab to start a call.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -158,7 +199,7 @@ private fun DoctorCallsList(visits: List<PendingVisitEntity>) {
                 .fillMaxSize()
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(vertical = 12.dp)
+            contentPadding = PaddingValues(bottom = 12.dp)
         ) {
             items(visits, key = { it.clientUuid }) { visit ->
                 VisitHistoryCard(visit = visit)
@@ -180,7 +221,7 @@ private fun PrescriptionsList(
             .fillMaxSize()
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
-        contentPadding = PaddingValues(vertical = 12.dp)
+        contentPadding = PaddingValues(bottom = 12.dp)
     ) {
         if (draftCount > 0) {
             item(key = "draft_banner") {
@@ -211,7 +252,7 @@ private fun PrescriptionsList(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Tap to zoom, select doctor & tag medicines",
+                                text = "Tap to zoom, assign doctor & tag medicines",
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
@@ -366,6 +407,15 @@ private fun PrescriptionHistoryCard(
                     )
                 }
             }
+
+            // Sync status badge
+            val isSynced = item.syncStatus.equals("SYNCED", ignoreCase = true)
+            Icon(
+                imageVector = if (isSynced) Icons.Outlined.CheckCircle else Icons.Outlined.Sync,
+                contentDescription = if (isSynced) "Synced" else "Pending Sync",
+                tint = if (isSynced) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(24.dp)
+            )
         }
     }
 }
@@ -395,18 +445,20 @@ private fun VisitHistoryCard(visit: PendingVisitEntity) {
                     modifier = Modifier.weight(1f)
                 )
 
+                // Sync status badge
+                val isSynced = visit.syncStatus.equals("SYNCED", ignoreCase = true)
                 AssistChip(
                     onClick = {},
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Outlined.LocationOn,
+                            imageVector = if (isSynced) Icons.Outlined.CheckCircle else Icons.Outlined.Sync,
                             contentDescription = null,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(16.dp),
+                            tint = if (isSynced) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                         )
                     },
                     label = {
-                        val text = visit.distanceMeters?.let { "${it.roundToInt()}m" } ?: "GPS"
-                        Text(text)
+                        Text(if (isSynced) "Synced" else "Pending Sync")
                     }
                 )
             }

@@ -4,8 +4,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -76,10 +78,21 @@ fun AppNavigation(
         }
 
         is SessionState.Authenticated -> {
-            LaunchedEffect(state.session.mpoId) {
-                syncViewModel.refreshSilently()
+            val context = LocalContext.current
+            val networkMonitor = remember { com.pharmadcr.app.util.NetworkMonitor(context) }
+            val isOnline by networkMonitor.isOnline.collectAsState()
+
+            DisposableEffect(Unit) {
+                onDispose { networkMonitor.unregister() }
             }
 
+            LaunchedEffect(isOnline) {
+                if (isOnline) {
+                    syncViewModel.refreshSilently()
+                }
+            }
+
+            val app = context.applicationContext as PharmaDcrApp
             val api = app.api
 
             val isManagerOrAdmin = state.session.role.equals("MANAGER", ignoreCase = true) ||
