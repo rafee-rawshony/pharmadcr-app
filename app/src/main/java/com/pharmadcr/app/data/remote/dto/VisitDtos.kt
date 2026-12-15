@@ -35,7 +35,14 @@ data class VisitGiftItemDto(
     @SerializedName("qty_given") val qtyGiven: Int
 )
 
+data class FailedVisitDto(
+    @SerializedName("visit_id") val visitId: String? = null,
+    @SerializedName("error") val error: String? = null
+)
+
 data class VisitSyncResponse(
     @SerializedName("success") val success: Boolean = false,
-    @SerializedName("message") val message: String? = null
+    @SerializedName("message") val message: String? = null,
+    @SerializedName("synced_visit_ids") val syncedVisitIds: List<String> = emptyList(),
+    @SerializedName("failed_visits") val failedVisits: List<FailedVisitDto> = emptyList()
 )

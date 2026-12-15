@@ -13,8 +13,8 @@ import com.pharmadcr.app.data.remote.dto.VisitProductItemDto
 import com.pharmadcr.app.data.remote.dto.VisitSyncRequest
 import com.pharmadcr.app.data.sync.AutoSyncScheduler
 import kotlinx.coroutines.flow.Flow
+import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 
@@ -45,6 +45,7 @@ class VisitRepository(
         giftItems: List<VisitGiftItemDto>
     ): Result<Unit> {
         val visitDate = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
+        val nowIso = Instant.now().toString()
 
         val visitEntity = PendingVisitEntity(
             clientUuid = UUID.randomUUID().toString(),
@@ -62,27 +63,34 @@ class VisitRepository(
             syncStatus = "PENDING"
         )
 
-        // Try immediate upload to server
+        // Include all NOT NULL Oracle columns (check_in_time, check_out_time, check_in_lat, check_in_lng)
         val payload = VisitPayloadDto(
             visitId = visitEntity.clientUuid,
             doctorId = doctorId,
             planId = planId,
             visitDate = visitDate,
             visitShift = visitShift,
+            checkInTime = nowIso,
+            checkOutTime = nowIso,
+            checkInLat = latitude,
+            checkInLng = longitude,
             distanceMeters = distanceMeters,
             remarks = remarks?.trim()?.takeIf { it.isNotEmpty() },
             items = productItems,
             giftItems = giftItems
         )
 
-        val directUploadResult = try {
+        val directUploadConfirmed = try {
             val response = api.syncVisits(VisitSyncRequest(visits = listOf(payload)))
-            response.isSuccessful && response.body()?.success == true
+            val body = response.body()
+            response.isSuccessful &&
+                body?.success == true &&
+                body.syncedVisitIds.contains(visitEntity.clientUuid)
         } catch (_: Exception) {
             false
         }
 
-        if (directUploadResult) {
+        if (directUploadConfirmed) {
             val completedEntity = visitEntity.copy(syncStatus = "SYNCED")
             pendingSyncDao.insertPendingVisit(completedEntity)
             if (planId != null) {
@@ -100,7 +108,7 @@ class VisitRepository(
         return Result.success(Unit)
     }
 
-    // Uploads all unsynced visits in one batch and refreshes stocks/tour plans
+    // Uploads all unsynced visits in one batch and refreshes stocks/call plans
     suspend fun uploadPendingVisits(): Boolean {
         val unsynced = pendingSyncDao.getUnsyncedVisits()
         if (unsynced.isEmpty()) return true
@@ -114,12 +122,18 @@ class VisitRepository(
                 gson.fromJson<List<VisitGiftItemDto>>(entity.giftsJson, giftListType)
             }.getOrDefault(emptyList())
 
+            val fallbackTimestamp = "${entity.visitDate}T09:00:00Z"
+
             VisitPayloadDto(
                 visitId = entity.clientUuid,
                 doctorId = entity.doctorId,
                 planId = entity.planId,
                 visitDate = entity.visitDate,
                 visitShift = entity.visitShift,
+                checkInTime = fallbackTimestamp,
+                checkOutTime = fallbackTimestamp,
+                checkInLat = entity.latitude,
+                checkInLng = entity.longitude,
                 distanceMeters = entity.distanceMeters,
                 remarks = entity.notes,
                 items = items,
@@ -129,14 +143,23 @@ class VisitRepository(
 
         return try {
             val response = api.syncVisits(VisitSyncRequest(visits = payloads))
-            if (response.isSuccessful && response.body()?.success == true) {
-                // Update local status instead of deleting since we don't have a delete method
+            val body = response.body()
+            if (response.isSuccessful && body?.success == true) {
+                val confirmedIds = body.syncedVisitIds.toSet()
+                var allConfirmed = true
+
                 unsynced.forEach { entity ->
-                    pendingSyncDao.updateVisitSyncStatus(entity.clientUuid, "SYNCED")
+                    if (confirmedIds.contains(entity.clientUuid)) {
+                        pendingSyncDao.updateVisitSyncStatus(entity.clientUuid, "SYNCED")
+                    } else {
+                        allConfirmed = false
+                    }
                 }
-                // Refresh master data silently so stock counts stay up to date
-                syncRepository.syncMasterData()
-                true
+
+                if (confirmedIds.isNotEmpty()) {
+                    syncRepository.syncMasterData()
+                }
+                allConfirmed
             } else {
                 false
             }
