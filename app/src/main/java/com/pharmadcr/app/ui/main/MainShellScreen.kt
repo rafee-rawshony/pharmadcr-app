@@ -4,11 +4,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -57,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pharmadcr.app.data.local.UserSession
 import com.pharmadcr.app.data.local.db.DoctorEntity
@@ -353,7 +357,9 @@ fun MainShellScreen(
                     Text(
                         text = titleText,
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 },
                 actions = {
@@ -391,6 +397,7 @@ fun MainShellScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .imePadding()
         ) {
             when (currentTab) {
                 MainTab.HOME -> HomeTabContent(
@@ -540,11 +547,16 @@ private fun HomeTabContent(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                ) {
                     Text(
                         text = session.fullName,
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     val subtitle = session.areaName.ifBlank {
                         session.territoryName.ifBlank { session.username }
@@ -552,7 +564,9 @@ private fun HomeTabContent(
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 AssistChip(
@@ -585,15 +599,19 @@ private fun HomeTabContent(
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onPrimaryContainer
                     )
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text(
                             text = "Pending Doctor Approvals ($pendingApprovalCount)",
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "Tap to verify BMDC, GPS & nameplate photo",
-                            style = MaterialTheme.typography.bodySmall
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -645,15 +663,19 @@ private fun HomeTabContent(
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSecondaryContainer
                     )
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text(
                             text = "Draft Prescriptions ($draftPrescriptionCount)",
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "Tap to zoom, assign doctor & tag medicines",
-                            style = MaterialTheme.typography.bodySmall
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -668,19 +690,19 @@ private fun HomeTabContent(
             )
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 StatCard(
                     label = "Pending Doctors",
                     count = pendingApprovalCount,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                     onClick = onOpenApprovalsClick
                 )
                 StatCard(
                     label = "Team MPOs",
                     count = managerUiState.summary.totalMpos,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).fillMaxHeight()
                 )
             }
 
@@ -705,11 +727,13 @@ private fun HomeTabContent(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                 Text(
                                     text = mpo.fullName,
                                     style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 val sub = listOfNotNull(
                                     mpo.territoryName?.takeIf { it.isNotBlank() },
@@ -718,7 +742,9 @@ private fun HomeTabContent(
                                 Text(
                                     text = sub,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
 
@@ -741,27 +767,27 @@ private fun HomeTabContent(
         )
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            StatCard("Doctors", summary.doctorCount, Modifier.weight(1f), onClick = onOpenDoctorsClick)
-            StatCard("Physician Samples", summary.productCount, Modifier.weight(1f), onClick = onOpenSampleStocksClick)
+            StatCard("Doctors", summary.doctorCount, Modifier.weight(1f).fillMaxHeight(), onClick = onOpenDoctorsClick)
+            StatCard("Physician Samples", summary.productCount, Modifier.weight(1f).fillMaxHeight(), onClick = onOpenSampleStocksClick)
         }
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            StatCard("Physician Samples", summary.sampleStockCount, Modifier.weight(1f), onClick = onOpenSampleStocksClick)
-            StatCard("Promotional Gifts", summary.giftItemCount, Modifier.weight(1f), onClick = onOpenGiftItemsClick)
+            StatCard("Physician Samples", summary.sampleStockCount, Modifier.weight(1f).fillMaxHeight(), onClick = onOpenSampleStocksClick)
+            StatCard("Promotional Gifts", summary.giftItemCount, Modifier.weight(1f).fillMaxHeight(), onClick = onOpenGiftItemsClick)
         }
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            StatCard("Call Plans", summary.tourPlanCount, Modifier.weight(1f))
-            StatCard("Tasks", summary.taskCount, Modifier.weight(1f), onClick = onOpenTasksClick)
+            StatCard("Call Plans", summary.tourPlanCount, Modifier.weight(1f).fillMaxHeight())
+            StatCard("Tasks", summary.taskCount, Modifier.weight(1f).fillMaxHeight(), onClick = onOpenTasksClick)
         }
 
         Text(
@@ -798,11 +824,13 @@ private fun HomeTabContent(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                             Text(
                                 text = plan.doctorName ?: "Doctor #${plan.doctorId}",
                                 style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             val subtitle = when {
                                 isCompleted && pendingDrafts > 0 -> "$pendingDrafts draft Rx pending — tap to submit"
@@ -816,7 +844,9 @@ private fun HomeTabContent(
                                     MaterialTheme.colorScheme.primary
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant
-                                }
+                                },
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         AssistChip(
@@ -835,7 +865,7 @@ private fun HomeTabContent(
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(32.dp))
     }
 }
 
@@ -862,7 +892,9 @@ private fun StatCard(
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -887,12 +919,16 @@ private fun ProfileTabContent(
                 Text(
                     text = session.fullName,
                     style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = "${session.username} • ${session.role}",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
 
                 HorizontalDivider()

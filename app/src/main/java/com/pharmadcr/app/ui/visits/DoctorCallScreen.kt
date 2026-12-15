@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -51,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.pharmadcr.app.data.local.db.DoctorEntity
@@ -120,7 +122,13 @@ fun DoctorCallScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Doctor Call") },
+                title = { 
+                    Text(
+                        text = "Doctor Call",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    ) 
+                },
                 navigationIcon = {
                     IconButton(
                         onClick = onBackClick,
@@ -137,6 +145,7 @@ fun DoctorCallScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .padding(horizontal = 16.dp)
+                .imePadding()
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -149,20 +158,26 @@ fun DoctorCallScreen(
                     Text(
                         text = doctor.fullName,
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     if (!doctor.specialty.isNullOrBlank()) {
                         Text(
                             text = doctor.specialty,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     if (!doctor.chamberAddress.isNullOrBlank()) {
                         Text(
                             text = doctor.chamberAddress,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -288,11 +303,13 @@ fun DoctorCallScreen(
                                 onCheckedChange = { visitViewModel.toggleProductDetailed(product.productId) }
                             )
 
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                 Text(
                                     text = product.brandName,
                                     style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 val subtitle = listOfNotNull(
                                     product.strength?.takeIf { it.isNotBlank() },
@@ -301,7 +318,9 @@ fun DoctorCallScreen(
                                 Text(
                                     text = subtitle,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
 
@@ -352,11 +371,13 @@ fun DoctorCallScreen(
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                 Text(
                                     text = gift.giftName,
                                     style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = "Available: ${gift.availableQty}",
@@ -470,12 +491,12 @@ private fun GpsVerificationCard(
                     }
                 }
 
-                Column {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                     val title = when {
                         uiState.isFetchingGps -> "Verifying Chamber GPS..."
                         uiState.isGpsVerified -> {
                             val meters = uiState.distanceMeters?.roundToInt() ?: 0
-                            "Location Verified (${meters}m from chamber)"
+                            "Location Verified (${meters}m)"
                         }
                         uiState.gpsError != null -> "Location Not Verified"
                         else -> "Chamber GPS Required (Within 50m)"
@@ -484,7 +505,9 @@ private fun GpsVerificationCard(
                     Text(
                         text = title,
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
 
                     val subtitle = uiState.gpsError ?: uiState.gpsReading?.let {

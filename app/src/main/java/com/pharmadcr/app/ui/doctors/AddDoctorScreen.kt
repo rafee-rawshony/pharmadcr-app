@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -45,6 +46,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -153,7 +155,13 @@ fun AddDoctorScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Doctor Enlistment") },
+                title = { 
+                    Text(
+                        text = "Doctor Enlistment",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    ) 
+                },
                 navigationIcon = {
                     IconButton(
                         onClick = onBackClick,
@@ -170,6 +178,7 @@ fun AddDoctorScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .padding(horizontal = 16.dp)
+                .imePadding()
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -462,18 +471,25 @@ private fun GpsCaptureCard(
                     }
                 }
 
-                Column {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                     Text(
                         text = if (uiState.gpsReading != null) "Chamber GPS Captured" else "Chamber GPS Location *",
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     val subtitle = uiState.gpsError ?: uiState.gpsReading?.let {
                         val acc = it.accuracyMeters?.roundToInt() ?: 0
                         "Lat ${"%.5f".format(it.latitude)}, Lng ${"%.5f".format(it.longitude)}\nAcc: ${acc}m"
                     }
                     if (!subtitle.isNullOrBlank()) {
-                        Text(text = subtitle, style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            text = subtitle, 
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -545,17 +561,21 @@ private fun PhotoCaptureCard(
                     }
                 }
 
-                Column {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                     Text(
                         text = if (photoPath != null) "Nameplate Captured" else "Chamber Nameplate *",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (photoPath == null) MaterialTheme.colorScheme.error else Color.Unspecified
+                        color = if (photoPath == null) MaterialTheme.colorScheme.error else Color.Unspecified,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "Take a photo of the chamber board",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
