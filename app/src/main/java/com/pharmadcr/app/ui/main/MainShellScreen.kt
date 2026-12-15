@@ -430,7 +430,7 @@ fun MainShellScreen(
                                 doctorId = plan.doctorId,
                                 fullName = plan.doctorName ?: "Doctor #${plan.doctorId}"
                             )
-                        val isCalled = plan.status.equals("COMPLETED", ignoreCase = true) ||
+                        val isCalled = plan.status.equals("COMPLETED", ignoreCase = true) || plan.status.equals("VISITED", ignoreCase = true) ||
                             calledDoctorIdsToday.contains(plan.doctorId)
                         val pendingDraftsForDoc = draftCountByDoctorId[plan.doctorId] ?: 0
 
@@ -807,7 +807,7 @@ private fun HomeTabContent(
             }
         } else {
             tourPlans.forEach { plan ->
-                val isCompleted = plan.status.equals("COMPLETED", ignoreCase = true) ||
+                val isCompleted = plan.status.equals("COMPLETED", ignoreCase = true) || plan.status.equals("VISITED", ignoreCase = true) ||
                     calledDoctorIdsToday.contains(plan.doctorId)
                 val pendingDrafts = draftCountByDoctorId[plan.doctorId] ?: 0
                 val isActionable = !isCompleted || pendingDrafts > 0
