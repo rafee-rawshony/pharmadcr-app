@@ -1,14 +1,18 @@
 package com.pharmadcr.app.data.remote
 
+import com.pharmadcr.app.data.remote.dto.BasicApiResponse
 import com.pharmadcr.app.data.remote.dto.ChangePasswordRequest
 import com.pharmadcr.app.data.remote.dto.ChangePasswordResponse
 import com.pharmadcr.app.data.remote.dto.CreateDoctorRequest
 import com.pharmadcr.app.data.remote.dto.CreateDoctorResponse
+import com.pharmadcr.app.data.remote.dto.DoctorSearchResponse
 import com.pharmadcr.app.data.remote.dto.HealthResponse
 import com.pharmadcr.app.data.remote.dto.ImageUploadResponse
 import com.pharmadcr.app.data.remote.dto.LoginRequest
 import com.pharmadcr.app.data.remote.dto.LoginResponse
 import com.pharmadcr.app.data.remote.dto.MasterDataResponse
+import com.pharmadcr.app.data.remote.dto.MasterReferenceResponse
+import com.pharmadcr.app.data.remote.dto.MpoCallsResponse
 import com.pharmadcr.app.data.remote.dto.PrescriptionSyncRequest
 import com.pharmadcr.app.data.remote.dto.PrescriptionSyncResponse
 import com.pharmadcr.app.data.remote.dto.VisitSyncRequest
@@ -21,6 +25,9 @@ import retrofit2.http.GET
 import retrofit2.http.Multipart
 import retrofit2.http.POST
 import retrofit2.http.Part
+import retrofit2.http.PartMap
+import retrofit2.http.Path
+import retrofit2.http.Query
 
 interface PharmaDcrApi {
 
@@ -98,4 +105,45 @@ interface PharmaDcrApi {
         @retrofit2.http.Query("page") page: Int = 1,
         @retrofit2.http.Query("limit") limit: Int = 40
     ): Response<com.pharmadcr.app.data.remote.dto.ActivityLogsResponse>
+
+    // --- Simplified Flow Endpoints ---
+
+    @GET("/api/v1/master/reference")
+    suspend fun getMasterReference(): Response<MasterReferenceResponse>
+
+    @GET("/api/v1/doctors/search")
+    suspend fun searchDoctors(
+        @Query("q") q: String? = null,
+        @Query("phone") phone: String? = null,
+        @Query("bmdc") bmdc: String? = null,
+        @Query("approved_only") approvedOnly: Boolean? = null
+    ): Response<DoctorSearchResponse>
+
+    @Multipart
+    @POST("/api/v1/doctors")
+    suspend fun createDoctorProposal(
+        @PartMap fields: Map<String, @JvmSuppressWildcards RequestBody>,
+        @Part nameplatePhoto: MultipartBody.Part,
+        @Part visitingCardPhoto: MultipartBody.Part? = null
+    ): Response<BasicApiResponse>
+
+    @Multipart
+    @POST("/api/v1/doctors/{doctorId}/chambers")
+    suspend fun createDoctorChamber(
+        @Path("doctorId") doctorId: Int,
+        @PartMap fields: Map<String, @JvmSuppressWildcards RequestBody>,
+        @Part nameplatePhoto: MultipartBody.Part
+    ): Response<BasicApiResponse>
+
+    @Multipart
+    @POST("/api/v1/visits")
+    suspend fun submitDirectCall(
+        @PartMap fields: Map<String, @JvmSuppressWildcards RequestBody>,
+        @Part prescriptionPhoto: MultipartBody.Part? = null
+    ): Response<BasicApiResponse>
+
+    @GET("/api/v1/mpo/visits")
+    suspend fun getMpoCalls(
+        @Query("today_only") todayOnly: Boolean = true
+    ): Response<MpoCallsResponse>
 }
