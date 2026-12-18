@@ -149,24 +149,38 @@ data class DoctorSearchResponse(
 data class DoctorSearchItemDto(
     @SerializedName(value = "doctor_id", alternate = ["id", "DOCTOR_ID"])
     val doctorId: Int = 0,
-    @SerializedName(value = "bmdc_reg_no", alternate = ["BMDC_REG_NO"])
+    @SerializedName(value = "bmdc_code", alternate = ["bmdc_reg_no", "BMDC_CODE", "BMDC_REG_NO"])
     val bmdcRegNo: String? = null,
     @SerializedName(value = "title", alternate = ["TITLE"])
     val title: String? = null,
     @SerializedName(value = "full_name", alternate = ["doctor_name", "name", "FULL_NAME"])
     val fullName: String? = null,
-    @SerializedName(value = "phone", alternate = ["mobile", "PHONE", "MOBILE"])
+    @SerializedName(value = "phone_number", alternate = ["phone", "mobile", "PHONE_NUMBER", "PHONE", "MOBILE"])
     val phone: String? = null,
+    @SerializedName(value = "dob_day_month", alternate = ["dob", "DOB_DAY_MONTH"])
+    val dobDayMonth: String? = null,
+    @SerializedName(value = "marriage_day_month", alternate = ["anniversary_date", "MARRIAGE_DAY_MONTH"])
+    val marriageDayMonth: String? = null,
+    @SerializedName(value = "gender", alternate = ["GENDER"])
+    val gender: String? = null,
+    @SerializedName(value = "religion", alternate = ["RELIGION"])
+    val religion: String? = null,
+    @JsonAdapter(FlexibleBooleanAdapter::class)
+    @SerializedName(value = "is_qualified", alternate = ["IS_QUALIFIED"])
+    val isQualified: Boolean? = null,
     @SerializedName(value = "qualification_type", alternate = ["doctor_type", "category", "QUALIFICATION_TYPE"])
     val qualificationType: String? = null,
     @SerializedName(value = "degree", alternate = ["degrees", "qualification", "DEGREE"])
     val degree: String? = null,
-    @SerializedName(value = "specialize_degree", alternate = ["specialize_degrees", "SPECIALIZE_DEGREE"])
-    val specializeDegree: String? = null,
+    @JsonAdapter(FlexibleStringListAdapter::class)
+    @SerializedName(value = "specialize_degrees", alternate = ["specialize_degree", "SPECIALIZE_DEGREES", "SPECIALIZE_DEGREE"])
+    val specializeDegrees: List<String>? = emptyList(),
     @SerializedName(value = "specialty", alternate = ["SPECIALTY"])
     val specialty: String? = null,
     @SerializedName(value = "designation", alternate = ["DESIGNATION"])
     val designation: String? = null,
+    @SerializedName(value = "doctor_class", alternate = ["DOCTOR_CLASS"])
+    val doctorClass: String? = null,
     @SerializedName(value = "morning_institute", alternate = ["institute", "hospital_name", "MORNING_INSTITUTE"])
     val morningInstitute: String? = null,
     @SerializedName(value = "status", alternate = ["approval_status", "STATUS"])
@@ -306,6 +320,27 @@ internal class MorningInstituteDeserializer : JsonDeserializer<MorningInstituteD
             }
         }
         return null
+    }
+}
+
+internal class FlexibleBooleanAdapter : JsonDeserializer<Boolean?> {
+    override fun deserialize(
+        json: JsonElement?,
+        typeOfT: Type?,
+        context: JsonDeserializationContext?
+    ): Boolean? {
+        if (json == null || json.isJsonNull || !json.isJsonPrimitive) return null
+        val prim = json.asJsonPrimitive
+        return when {
+            prim.isBoolean -> prim.asBoolean
+            prim.isNumber -> prim.asInt != 0
+            prim.isString -> when (prim.asString.trim().lowercase()) {
+                "true", "1", "y", "yes" -> true
+                "false", "0", "n", "no" -> false
+                else -> null
+            }
+            else -> null
+        }
     }
 }
 

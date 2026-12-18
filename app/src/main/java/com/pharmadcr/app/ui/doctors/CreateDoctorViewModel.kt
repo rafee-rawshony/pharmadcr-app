@@ -1,0 +1,1059 @@
+package com.pharmadcr.app.ui.doctors
+
+import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.google.gson.Gson
+import com.pharmadcr.app.data.local.SessionManager
+import com.pharmadcr.app.data.remote.PharmaDcrApi
+import com.pharmadcr.app.data.remote.dto.ApiErrorResponse
+import com.pharmadcr.app.data.remote.dto.DoctorChamberDto
+import com.pharmadcr.app.data.remote.dto.DoctorSearchItemDto
+import com.pharmadcr.app.data.remote.dto.MorningInstituteDto
+import com.pharmadcr.app.data.remote.dto.QualificationReferenceDto
+import com.pharmadcr.app.data.remote.dto.ReferenceProductDto
+import com.pharmadcr.app.data.remote.dto.TerritoryReferenceDto
+import com.pharmadcr.app.util.ImageCompressor
+import com.pharmadcr.app.util.LocationHelper
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
+
+object CreateDoctorDefaults {
+    val GENDERS = listOf("Male", "Female", "Other")
+    val RELIGIONS = listOf("Islam", "Hinduism", "Christianity", "Buddhism", "Other")
+    val MONTHS = listOf(
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December"
+    )
+    val NON_QUALIFIED_DEGREES = listOf(
+        "DMF", "LMAF", "MATS", "SACMO", "RMP", "PC",
+        "CHCP", "DHMS", "BHMS", "BAMS", "BUMS", "Palli Chikitsok"
+    )
+    val QUALIFIED_DEGREES = listOf("MBBS", "BDS")
+    val CHAMBER_TYPES = listOf("Private Chamber", "Clinic", "Hospital", "Diagnostic Center")
+    val VISITING_SHIFTS = listOf("Morning", "Evening")
+    val VISITING_DAYS = listOf("Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri")
+}
+
+data class CreateDoctorUiState(
+    // Reference data
+    val isLoadingReference: Boolean = false,
+    val referenceError: String? = null,
+    val morningInstitutes: List<MorningInstituteDto> = emptyList(),
+    val territories: List<TerritoryReferenceDto> = emptyList(),
+    val products: List<ReferenceProductDto> = emptyList(),
+    val qualificationReference: QualificationReferenceDto? = null,
+
+    // Section 1: Personal Information
+    val fullName: String = "DR. ",
+    val bmdcCode: String = "",
+    val bmdcError: String? = null,
+    val phoneNumber: String = "",
+    val phoneError: String? = null,
+    val dobDay: String = "",
+    val dobMonth: String = "",
+    val marriageDay: String = "",
+    val marriageMonth: String = "",
+    val gender: String = "",
+    val religion: String = "",
+    val morningInstitute: String = "",
+
+    // Section 2: Qualification Information
+    val isQualified: Boolean = true,
+    val degree: String = "MBBS",
+    val specialty: String = "General Practitioner",
+    val specializeDegrees: List<String> = emptyList(),
+    val designation: String = "",
+    val doctorClass: String = "B",
+
+    // Section 3: Duplicate Check & Live Search
+    val duplicateChecked: Boolean = false,
+    val isCheckingDuplicate: Boolean = false,
+    val showDuplicateDialog: Boolean = false,
+    val duplicateResults: List<DoctorSearchItemDto> = emptyList(),
+    val duplicateSearchError: String? = null,
+    val isLiveSearchMode: Boolean = false,
+    val liveSearchQuery: String = "",
+    val existingDoctorId: Int? = null,
+    val isPersonalLocked: Boolean = false,
+    val existingChambers: List<DoctorChamberDto> = emptyList(),
+
+    // Section 4: Chamber Information
+    val isChamberUnlocked: Boolean = false,
+    val chamberType: String = "",
+    val chamberName: String = "",
+    val chamberAddress: String = "",
+    val chamberPhone: String = "",
+    val chamberPhoneError: String? = null,
+    val workLocation: String = "",
+    val selectedTerritoryId: Int? = null,
+    val selectedTerritoryName: String = "",
+    val visitingShift: String = "",
+    val visitingDays: List<String> = emptyList(),
+    val patientsPerDay: String = "",
+    val chamberCategory: String = "",
+
+    // Section 5: Target Brands (3 initial slots + add more)
+    val targetBrands: List<String> = listOf("", "", ""),
+
+    // Section 6: GPS, Photos & Submit
+    val isFetchingGps: Boolean = false,
+    val gpsLat: Double? = null,
+    val gpsLng: Double? = null,
+    val gpsAccuracy: Float? = null,
+    val gpsLocationName: String = "",
+    val gpsTimestamp: String = "",
+    val gpsError: String? = null,
+    val nameplatePhotoPath: String? = null,
+    val visitingCardPhotoPath: String? = null,
+
+    val isSubmitting: Boolean = false,
+    val submitError: String? = null,
+    val submitSuccessMessage: String? = null
+) {
+    val dobDayMonth: String
+        get() = if (dobDay.isNotBlank() && dobMonth.isNotBlank()) "${dobDay.trim()} $dobMonth" else ""
+
+    val marriageDayMonth: String
+        get() = if (marriageDay.isNotBlank() && marriageMonth.isNotBlank()) "${marriageDay.trim()} $marriageMonth" else ""
+
+    val isGpsAcceptable: Boolean
+        get() = gpsLat != null && gpsLng != null && gpsAccuracy != null && gpsAccuracy <= 50f
+
+    val canSubmit: Boolean
+        get() {
+            val nameValid = fullName.removePrefix("DR. ").trim().isNotEmpty()
+            val phoneValid = CreateDoctorViewModel.PHONE_REGEX.matches(phoneNumber)
+            val bmdcValid = if (isQualified) {
+                CreateDoctorViewModel.BMDC_REGEX.matches(bmdcCode)
+            } else {
+                bmdcCode.isEmpty() || CreateDoctorViewModel.BMDC_REGEX.matches(bmdcCode)
+            }
+            val qualificationValid = degree.isNotBlank() &&
+                designation.isNotBlank() &&
+                (!isQualified || specialty.isNotBlank())
+            val chamberValid = isChamberUnlocked &&
+                chamberType.isNotBlank() &&
+                chamberName.isNotBlank() &&
+                chamberAddress.isNotBlank() &&
+                (chamberPhone.isEmpty() || CreateDoctorViewModel.PHONE_REGEX.matches(chamberPhone)) &&
+                selectedTerritoryId != null &&
+                visitingShift.isNotBlank() &&
+                visitingDays.isNotEmpty() &&
+                (patientsPerDay.toIntOrNull() != null)
+
+            return !isSubmitting &&
+                duplicateChecked &&
+                isGpsAcceptable &&
+                nameValid &&
+                phoneValid &&
+                bmdcValid &&
+                qualificationValid &&
+                chamberValid &&
+                !nameplatePhotoPath.isNullOrBlank()
+        }
+}
+
+class CreateDoctorViewModel(
+    private val api: PharmaDcrApi,
+    private val sessionManager: SessionManager,
+    private val appContext: Context
+) : ViewModel() {
+
+    companion object {
+        val BMDC_REGEX = Regex("^[ABDF][0-9]{3,6}$")
+        val PHONE_REGEX = Regex("^01[0-9]{9}$")
+    }
+
+    private val gson = Gson()
+    private val _uiState = MutableStateFlow(CreateDoctorUiState())
+    val uiState: StateFlow<CreateDoctorUiState> = _uiState.asStateFlow()
+
+    init {
+        loadMasterReference()
+    }
+
+    fun loadMasterReference() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingReference = true, referenceError = null) }
+            try {
+                val session = runCatching { sessionManager.userSessionFlow.first() }.getOrNull()
+                val response = api.getMasterReference()
+                val body = response.body()
+                if (response.isSuccessful && body != null) {
+                    val territories = body.effectiveTerritories
+                    val matchedTerritory = session?.territoryName?.takeIf { it.isNotBlank() }?.let { name ->
+                        territories.firstOrNull { it.territoryName.equals(name, ignoreCase = true) }
+                    }
+                    _uiState.update { state ->
+                        state.copy(
+                            isLoadingReference = false,
+                            morningInstitutes = body.effectiveMorningInstitutes,
+                            territories = territories,
+                            products = body.effectiveProducts,
+                            qualificationReference = body.effectiveQualificationReference,
+                            selectedTerritoryId = state.selectedTerritoryId ?: matchedTerritory?.territoryId,
+                            selectedTerritoryName = state.selectedTerritoryName.ifBlank {
+                                matchedTerritory?.displayName ?: session?.territoryName.orEmpty()
+                            }
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            isLoadingReference = false,
+                            referenceError = body?.message ?: "Failed to load reference data."
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isLoadingReference = false,
+                        referenceError = e.message ?: "Unable to load reference data."
+                    )
+                }
+            }
+        }
+    }
+
+    // --- Section 1: Personal Info ---
+
+    fun onFullNameChange(input: String) {
+        if (_uiState.value.isPersonalLocked) return
+        // Always retain non-removable "DR. " prefix and uppercase so doctor records stay uniform.
+        val upper = input.uppercase()
+        val body = when {
+            upper.startsWith("DR. ") -> upper.removePrefix("DR. ")
+            upper.startsWith("DR.") -> upper.removePrefix("DR.").trimStart()
+            upper.startsWith("DR ") -> upper.removePrefix("DR ").trimStart()
+            upper in listOf("", "D", "DR") -> ""
+            else -> upper
+        }
+        val formatted = "DR. $body"
+        _uiState.update { state ->
+            // Editing identity fields invalidates any prior duplicate check to prevent stale submissions.
+            state.copy(
+                fullName = formatted,
+                duplicateChecked = false,
+                isChamberUnlocked = state.existingDoctorId != null
+            )
+        }
+    }
+
+    fun onBmdcCodeChange(input: String) {
+        if (_uiState.value.isPersonalLocked) return
+        // Strip spaces and hyphens and force uppercase because BMDC IDs follow ^[ABDF][0-9]{3,6}$.
+        val normalized = input.replace(" ", "").replace("-", "").uppercase()
+        // Expose BMDC validation error only when non-empty and invalid so optional fields stay quiet when blank.
+        val error = if (normalized.isNotEmpty() && !BMDC_REGEX.matches(normalized)) {
+            "Must start with A, B, D, or F followed by 3–6 digits (no hyphen)"
+        } else {
+            null
+        }
+        _uiState.update { state ->
+            state.copy(
+                bmdcCode = normalized,
+                bmdcError = error,
+                duplicateChecked = false,
+                isChamberUnlocked = state.existingDoctorId != null
+            )
+        }
+    }
+
+    fun onPhoneNumberChange(input: String) {
+        if (_uiState.value.isPersonalLocked) return
+        // Enforce 11-digit BD mobile format (^01[0-9]{9}$) for reliable doctor contact records.
+        val digits = input.filter { it.isDigit() }.take(11)
+        val error = if (digits.isNotEmpty() && !PHONE_REGEX.matches(digits)) {
+            "Enter a valid 11-digit mobile number starting with 01"
+        } else {
+            null
+        }
+        _uiState.update { state ->
+            state.copy(
+                phoneNumber = digits,
+                phoneError = error,
+                duplicateChecked = false,
+                isChamberUnlocked = state.existingDoctorId != null
+            )
+        }
+    }
+
+    fun onDobChange(day: String, month: String) {
+        if (_uiState.value.isPersonalLocked) return
+        val cleanDay = day.filter { it.isDigit() }.take(2).let { raw ->
+            val num = raw.toIntOrNull()
+            if (num != null && num > 31) "31" else raw
+        }
+        _uiState.update { it.copy(dobDay = cleanDay, dobMonth = month) }
+    }
+
+    fun onMarriageDateChange(day: String, month: String) {
+        if (_uiState.value.isPersonalLocked) return
+        val cleanDay = day.filter { it.isDigit() }.take(2).let { raw ->
+            val num = raw.toIntOrNull()
+            if (num != null && num > 31) "31" else raw
+        }
+        _uiState.update { it.copy(marriageDay = cleanDay, marriageMonth = month) }
+    }
+
+    fun onGenderSelected(gender: String) {
+        if (_uiState.value.isPersonalLocked) return
+        _uiState.update { it.copy(gender = gender) }
+    }
+
+    fun onReligionSelected(religion: String) {
+        if (_uiState.value.isPersonalLocked) return
+        _uiState.update { it.copy(religion = religion) }
+    }
+
+    fun onMorningInstituteSelected(institute: String) {
+        if (_uiState.value.isPersonalLocked) return
+        _uiState.update { it.copy(morningInstitute = institute) }
+    }
+
+    // --- Section 2: Qualification & Auto-Class ---
+
+    fun availableDegrees(): List<String> {
+        val state = _uiState.value
+        return if (state.isQualified) {
+            state.qualificationReference?.qualifiedDegrees?.takeIf { it.isNotEmpty() }
+                ?: CreateDoctorDefaults.QUALIFIED_DEGREES
+        } else {
+            state.qualificationReference?.nonQualifiedMap?.keys?.toList()?.takeIf { it.isNotEmpty() }
+                ?: CreateDoctorDefaults.NON_QUALIFIED_DEGREES
+        }
+    }
+
+    fun availableSpecialties(): List<String> {
+        return _uiState.value.qualificationReference?.specialties?.takeIf { it.isNotEmpty() }
+            ?: DoctorFormOptions.MBBS_SPECIALTIES.drop(1)
+    }
+
+    fun availableSpecializeDegrees(): List<String> {
+        return _uiState.value.qualificationReference?.specializeDegrees?.takeIf { it.isNotEmpty() }
+            ?: listOf("FCPS", "MD", "MS", "MPH", "MRCP", "FRCS", "DCH", "DGO", "DDV", "MPhil", "PhD")
+    }
+
+    fun availableDesignations(): List<String> {
+        val state = _uiState.value
+        return if (state.isQualified) {
+            state.qualificationReference?.qualifiedDesignations?.takeIf { it.isNotEmpty() }
+                ?: listOf(
+                    "Professor", "Associate Professor", "Assistant Professor",
+                    "Senior Consultant", "Junior Consultant", "Consultant",
+                    "Registrar", "Assistant Registrar", "Medical Officer", "General Practitioner"
+                )
+        } else {
+            extractNonQualifiedDesignations(state.qualificationReference?.nonQualifiedMap, state.degree)
+        }
+    }
+
+    fun onQualifiedToggle(qualified: Boolean) {
+        if (_uiState.value.isPersonalLocked) return
+        _uiState.update { state ->
+            if (qualified) {
+                val defaultDegree = state.qualificationReference?.qualifiedDegrees?.firstOrNull() ?: "MBBS"
+                // Qualified doctors without post-graduate degrees default to Class B and general practice specialty.
+                state.copy(
+                    isQualified = true,
+                    degree = defaultDegree,
+                    specializeDegrees = emptyList(),
+                    specialty = defaultSpecialtyForDegree(defaultDegree),
+                    designation = "",
+                    doctorClass = "B"
+                )
+            } else {
+                val nonQualDegrees = state.qualificationReference?.nonQualifiedMap?.keys?.toList()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: CreateDoctorDefaults.NON_QUALIFIED_DEGREES
+                val firstDegree = nonQualDegrees.firstOrNull().orEmpty()
+                val mappedDesignations = extractNonQualifiedDesignations(
+                    state.qualificationReference?.nonQualifiedMap,
+                    firstDegree
+                )
+                // Non-qualified practitioners are always classified as Class C with degree-filtered designations.
+                state.copy(
+                    isQualified = false,
+                    degree = firstDegree,
+                    specializeDegrees = emptyList(),
+                    specialty = "",
+                    designation = if (mappedDesignations.size == 1) mappedDesignations.first() else "",
+                    doctorClass = "C",
+                    bmdcError = if (state.bmdcCode.isNotEmpty() && !BMDC_REGEX.matches(state.bmdcCode)) {
+                        state.bmdcError
+                    } else {
+                        null
+                    }
+                )
+            }
+        }
+    }
+
+    fun onDegreeSelected(degree: String) {
+        if (_uiState.value.isPersonalLocked) return
+        _uiState.update { state ->
+            if (state.isQualified) {
+                val hasSpecialize = state.specializeDegrees.isNotEmpty()
+                state.copy(
+                    degree = degree,
+                    doctorClass = if (hasSpecialize) "A" else "B",
+                    specialty = if (hasSpecialize) state.specialty else defaultSpecialtyForDegree(degree)
+                )
+            } else {
+                val mapped = extractNonQualifiedDesignations(state.qualificationReference?.nonQualifiedMap, degree)
+                state.copy(
+                    degree = degree,
+                    doctorClass = "C",
+                    designation = when {
+                        mapped.size == 1 -> mapped.first()
+                        state.designation in mapped -> state.designation
+                        else -> ""
+                    }
+                )
+            }
+        }
+    }
+
+    fun onSpecialtySelected(specialty: String) {
+        if (_uiState.value.isPersonalLocked) return
+        _uiState.update { it.copy(specialty = specialty) }
+    }
+
+    fun onSpecializeDegreesSelected(degrees: List<String>) {
+        if (_uiState.value.isPersonalLocked) return
+        _uiState.update { state ->
+            // Presence of any specialized degree elevates a qualified doctor to Class A; otherwise Class B.
+            val newClass = if (!state.isQualified) {
+                "C"
+            } else if (degrees.isNotEmpty()) {
+                "A"
+            } else {
+                "B"
+            }
+            val updatedSpecialty = if (state.isQualified && degrees.isEmpty()) {
+                defaultSpecialtyForDegree(state.degree)
+            } else {
+                state.specialty
+            }
+            state.copy(
+                specializeDegrees = degrees,
+                doctorClass = newClass,
+                specialty = updatedSpecialty
+            )
+        }
+    }
+
+    fun onDesignationSelected(designation: String) {
+        if (_uiState.value.isPersonalLocked) return
+        _uiState.update { it.copy(designation = designation) }
+    }
+
+    private fun defaultSpecialtyForDegree(degree: String): String {
+        return if (degree.equals("BDS", ignoreCase = true)) {
+            "Dental Surgeon"
+        } else {
+            "General Practitioner"
+        }
+    }
+
+    private fun extractNonQualifiedDesignations(
+        nonQualifiedMap: Map<String, Any>?,
+        degree: String
+    ): List<String> {
+        val raw = nonQualifiedMap?.get(degree) ?: return listOf(
+            "Sub-Assistant Community Medical Officer",
+            "Rural Medical Practitioner",
+            "Paramedic",
+            "Village Doctor"
+        )
+        return when (raw) {
+            is List<*> -> raw.mapNotNull { it?.toString()?.trim()?.takeIf { s -> s.isNotEmpty() } }
+            is Map<*, *> -> {
+                val nested = raw["designations"] ?: raw["designation"]
+                when (nested) {
+                    is List<*> -> nested.mapNotNull { it?.toString()?.trim()?.takeIf { s -> s.isNotEmpty() } }
+                    else -> listOfNotNull(nested?.toString()?.trim()?.takeIf { it.isNotEmpty() })
+                }
+            }
+            else -> raw.toString().split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        }
+    }
+
+    // --- Section 3: Live Search & Duplicate Check ---
+
+    fun openLiveSearchDialog() {
+        val initialQuery = _uiState.value.fullName.removePrefix("DR. ").trim()
+        _uiState.update {
+            it.copy(
+                showDuplicateDialog = true,
+                isLiveSearchMode = true,
+                liveSearchQuery = initialQuery,
+                duplicateSearchError = null
+            )
+        }
+        if (initialQuery.isNotBlank()) {
+            searchLiveDoctors(initialQuery)
+        }
+    }
+
+    fun searchLiveDoctors(query: String) {
+        _uiState.update { it.copy(liveSearchQuery = query) }
+        if (query.trim().length < 2) {
+            _uiState.update { it.copy(duplicateResults = emptyList(), duplicateSearchError = null) }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCheckingDuplicate = true, duplicateSearchError = null) }
+            try {
+                val response = api.searchDoctors(
+                    q = query.trim(),
+                    phone = null,
+                    bmdc = null,
+                    approvedOnly = null
+                )
+                val body = response.body()
+                if (response.isSuccessful && body != null) {
+                    _uiState.update {
+                        it.copy(
+                            isCheckingDuplicate = false,
+                            duplicateResults = body.effectiveDoctors
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            isCheckingDuplicate = false,
+                            duplicateSearchError = body?.message ?: "Search failed (${response.code()})."
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isCheckingDuplicate = false,
+                        duplicateSearchError = e.message ?: "Network error while searching doctors."
+                    )
+                }
+            }
+        }
+    }
+
+    fun checkDuplicate() {
+        val state = _uiState.value
+        val nameQuery = state.fullName.removePrefix("DR. ").trim().takeIf { it.isNotEmpty() }
+        val phoneQuery = state.phoneNumber.trim().takeIf { it.isNotEmpty() }
+        val bmdcQuery = state.bmdcCode.trim().takeIf { it.isNotEmpty() }
+
+        if (nameQuery == null && phoneQuery == null && bmdcQuery == null) {
+            _uiState.update {
+                it.copy(submitError = "Enter Doctor Name, Phone, or BMDC before checking duplicates.")
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isCheckingDuplicate = true,
+                    isLiveSearchMode = false,
+                    duplicateSearchError = null,
+                    submitError = null
+                )
+            }
+            try {
+                val response = api.searchDoctors(
+                    q = nameQuery,
+                    phone = phoneQuery,
+                    bmdc = bmdcQuery,
+                    approvedOnly = null
+                )
+                val body = response.body()
+                if (response.isSuccessful && body != null) {
+                    _uiState.update {
+                        it.copy(
+                            isCheckingDuplicate = false,
+                            duplicateResults = body.effectiveDoctors,
+                            showDuplicateDialog = true
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            isCheckingDuplicate = false,
+                            duplicateSearchError = body?.message ?: "Duplicate check failed.",
+                            showDuplicateDialog = true
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isCheckingDuplicate = false,
+                        duplicateSearchError = e.message ?: "Unable to reach server for duplicate check.",
+                        showDuplicateDialog = true
+                    )
+                }
+            }
+        }
+    }
+
+    // Selecting an existing doctor locks identity & qualification fields so only a new chamber is proposed.
+    fun confirmExistingDoctor(doctor: DoctorSearchItemDto) {
+        val rawName = doctor.fullName.orEmpty().trim().uppercase()
+        val formattedName = if (rawName.startsWith("DR.")) {
+            "DR. ${rawName.removePrefix("DR.").trimStart()}"
+        } else {
+            "DR. $rawName"
+        }
+        val bmdc = doctor.bmdcRegNo.orEmpty().replace(" ", "").replace("-", "").uppercase()
+        val phone = doctor.phone.orEmpty().filter { it.isDigit() }.take(11)
+        val qualified = doctor.isQualified ?: (
+            doctor.qualificationType?.equals("NON_QUALIFIED", ignoreCase = true) != true &&
+                (doctor.degree.equals("MBBS", ignoreCase = true) || doctor.degree.equals("BDS", ignoreCase = true))
+            )
+        val degree = doctor.degree.orEmpty().ifBlank { if (qualified) "MBBS" else "" }
+        val specDegrees = doctor.specializeDegrees.orEmpty()
+        val computedClass = doctor.doctorClass?.takeIf { it.isNotBlank() } ?: when {
+            !qualified -> "C"
+            specDegrees.isNotEmpty() -> "A"
+            else -> "B"
+        }
+        val (dobD, dobM) = splitDayMonth(doctor.dobDayMonth)
+        val (marD, marM) = splitDayMonth(doctor.marriageDayMonth)
+
+        _uiState.update { state ->
+            state.copy(
+                fullName = formattedName,
+                bmdcCode = bmdc,
+                bmdcError = null,
+                phoneNumber = phone,
+                phoneError = null,
+                dobDay = dobD,
+                dobMonth = dobM,
+                marriageDay = marD,
+                marriageMonth = marM,
+                gender = doctor.gender.orEmpty(),
+                religion = doctor.religion.orEmpty(),
+                morningInstitute = doctor.morningInstitute.orEmpty(),
+                isQualified = qualified,
+                degree = degree,
+                specializeDegrees = specDegrees,
+                specialty = doctor.specialty.orEmpty().ifBlank {
+                    if (qualified && specDegrees.isEmpty()) defaultSpecialtyForDegree(degree) else ""
+                },
+                designation = doctor.designation.orEmpty(),
+                doctorClass = computedClass,
+                existingDoctorId = doctor.doctorId,
+                isPersonalLocked = true,
+                existingChambers = doctor.chambers.orEmpty(),
+                duplicateChecked = true,
+                isChamberUnlocked = true,
+                showDuplicateDialog = false
+            )
+        }
+    }
+
+    // Closing the duplicate popup without selecting keeps typed inputs intact and unlocks Chamber entry.
+    fun closeDuplicateDialog() {
+        _uiState.update { state ->
+            if (state.isLiveSearchMode) {
+                state.copy(showDuplicateDialog = false)
+            } else {
+                state.copy(
+                    showDuplicateDialog = false,
+                    duplicateChecked = true,
+                    isChamberUnlocked = true
+                )
+            }
+        }
+    }
+
+    fun unlockExistingDoctor() {
+        _uiState.update {
+            it.copy(
+                existingDoctorId = null,
+                isPersonalLocked = false,
+                existingChambers = emptyList(),
+                duplicateChecked = false,
+                isChamberUnlocked = false
+            )
+        }
+    }
+
+    private fun splitDayMonth(raw: String?): Pair<String, String> {
+        if (raw.isNullOrBlank()) return "" to ""
+        val parts = raw.trim().split(Regex("\\s+"), limit = 2)
+        return if (parts.size == 2) parts[0] to parts[1] else parts[0] to ""
+    }
+
+    // --- Section 4: Chamber Information ---
+
+    fun selectExistingChamberForReference(chamber: DoctorChamberDto) {
+        val daysList = chamber.visitingDays
+            ?.split(",")
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            .orEmpty()
+        val patientsStr = chamber.patientsPerDay?.toString().orEmpty()
+        _uiState.update { state ->
+            state.copy(
+                chamberType = chamber.chamberType.orEmpty(),
+                chamberName = chamber.chamberName.orEmpty(),
+                chamberAddress = chamber.chamberAddress.orEmpty(),
+                chamberPhone = chamber.chamberPhone.orEmpty().filter { it.isDigit() }.take(11),
+                workLocation = chamber.workLocation.orEmpty(),
+                selectedTerritoryId = chamber.territoryId ?: state.selectedTerritoryId,
+                selectedTerritoryName = chamber.territoryName?.takeIf { it.isNotBlank() } ?: state.selectedTerritoryName,
+                visitingShift = chamber.visitingShift.orEmpty(),
+                visitingDays = daysList,
+                patientsPerDay = patientsStr,
+                chamberCategory = chamber.chamberCategory?.takeIf { it.isNotBlank() }
+                    ?: computeChamberCategory(chamber.patientsPerDay),
+                targetBrands = chamber.targetBrands?.takeIf { it.isNotEmpty() }
+                    ?.let { brands -> if (brands.size < 3) brands + List(3 - brands.size) { "" } else brands }
+                    ?: listOf("", "", "")
+            )
+        }
+    }
+
+    fun startNewChamberEntry() {
+        _uiState.update { state ->
+            state.copy(
+                chamberType = "",
+                chamberName = "",
+                chamberAddress = "",
+                chamberPhone = "",
+                chamberPhoneError = null,
+                workLocation = "",
+                visitingShift = "",
+                visitingDays = emptyList(),
+                patientsPerDay = "",
+                chamberCategory = "",
+                targetBrands = listOf("", "", "")
+            )
+        }
+    }
+
+    fun onChamberTypeSelected(type: String) {
+        _uiState.update { it.copy(chamberType = type) }
+    }
+
+    fun onChamberNameChange(name: String) {
+        _uiState.update { it.copy(chamberName = name) }
+    }
+
+    fun onChamberAddressChange(address: String) {
+        _uiState.update { it.copy(chamberAddress = address) }
+    }
+
+    fun onChamberPhoneChange(input: String) {
+        val digits = input.filter { it.isDigit() }.take(11)
+        val error = if (digits.isNotEmpty() && !PHONE_REGEX.matches(digits)) {
+            "Enter a valid 11-digit mobile number starting with 01"
+        } else {
+            null
+        }
+        _uiState.update { it.copy(chamberPhone = digits, chamberPhoneError = error) }
+    }
+
+    fun onWorkLocationChange(location: String) {
+        _uiState.update { it.copy(workLocation = location) }
+    }
+
+    fun onTerritorySelected(territory: TerritoryReferenceDto) {
+        _uiState.update {
+            it.copy(
+                selectedTerritoryId = territory.territoryId,
+                selectedTerritoryName = territory.displayName
+            )
+        }
+    }
+
+    fun onVisitingShiftSelected(shift: String) {
+        _uiState.update { it.copy(visitingShift = shift) }
+    }
+
+    fun onVisitingDaysSelected(days: List<String>) {
+        _uiState.update { it.copy(visitingDays = days) }
+    }
+
+    fun onPatientsPerDayChange(input: String) {
+        val digits = input.filter { it.isDigit() }.take(4)
+        val count = digits.toIntOrNull()
+        _uiState.update {
+            it.copy(
+                patientsPerDay = digits,
+                chamberCategory = computeChamberCategory(count)
+            )
+        }
+    }
+
+    // Auto-ranks chamber potential based on daily patient load (0–10: C, 11–20: B, 21+: A).
+    private fun computeChamberCategory(patientsPerDay: Int?): String {
+        if (patientsPerDay == null) return ""
+        return when {
+            patientsPerDay >= 21 -> "A"
+            patientsPerDay >= 11 -> "B"
+            else -> "C"
+        }
+    }
+
+    // --- Section 5: Target Brands ---
+
+    fun onTargetBrandSelected(index: Int, brandName: String) {
+        _uiState.update { state ->
+            val updated = state.targetBrands.toMutableList()
+            if (index in updated.indices) {
+                updated[index] = brandName
+            }
+            state.copy(targetBrands = updated)
+        }
+    }
+
+    fun addMoreBrandSlot() {
+        _uiState.update { state ->
+            state.copy(targetBrands = state.targetBrands + "")
+        }
+    }
+
+    // --- Section 6: GPS, Photos & Submit ---
+
+    fun refreshGpsLocation() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isFetchingGps = true, gpsError = null) }
+            val info = LocationHelper.getCurrentLocationWithDetails(appContext)
+            if (info == null) {
+                _uiState.update {
+                    it.copy(
+                        isFetchingGps = false,
+                        gpsError = "Unable to capture GPS fix. Enable high-accuracy location and try again."
+                    )
+                }
+            } else {
+                _uiState.update {
+                    it.copy(
+                        isFetchingGps = false,
+                        gpsLat = info.latitude,
+                        gpsLng = info.longitude,
+                        gpsAccuracy = info.accuracyMeters,
+                        gpsLocationName = info.locationName,
+                        gpsTimestamp = info.timestamp,
+                        gpsError = if (info.accuracyMeters != null && info.accuracyMeters > 50f) {
+                            "GPS accuracy (${info.accuracyMeters.toInt()}m) exceeds the 50m limit. Move near a window or outdoors and refresh."
+                        } else {
+                            null
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    fun setGpsPermissionDenied() {
+        _uiState.update {
+            it.copy(
+                isFetchingGps = false,
+                gpsError = "Location permission is required to verify chamber coordinates."
+            )
+        }
+    }
+
+    fun onNameplatePhotoCaptured(newPath: String) {
+        val oldPath = _uiState.value.nameplatePhotoPath
+        if (oldPath != null && oldPath != newPath) {
+            runCatching { File(oldPath).delete() }
+        }
+        _uiState.update { it.copy(nameplatePhotoPath = newPath) }
+    }
+
+    fun deleteNameplatePhoto() {
+        val oldPath = _uiState.value.nameplatePhotoPath
+        if (oldPath != null) {
+            runCatching { File(oldPath).delete() }
+        }
+        _uiState.update { it.copy(nameplatePhotoPath = null) }
+    }
+
+    fun onVisitingCardPhotoCaptured(newPath: String) {
+        val oldPath = _uiState.value.visitingCardPhotoPath
+        if (oldPath != null && oldPath != newPath) {
+            runCatching { File(oldPath).delete() }
+        }
+        _uiState.update { it.copy(visitingCardPhotoPath = newPath) }
+    }
+
+    fun deleteVisitingCardPhoto() {
+        val oldPath = _uiState.value.visitingCardPhotoPath
+        if (oldPath != null) {
+            runCatching { File(oldPath).delete() }
+        }
+        _uiState.update { it.copy(visitingCardPhotoPath = null) }
+    }
+
+    fun clearMessages() {
+        _uiState.update { it.copy(submitError = null, submitSuccessMessage = null) }
+    }
+
+    fun submitProposal() {
+        val state = _uiState.value
+        if (!state.canSubmit) return
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSubmitting = true, submitError = null, submitSuccessMessage = null) }
+
+            val compressedTempFiles = mutableListOf<File>()
+            try {
+                val nameplateOriginal = File(state.nameplatePhotoPath!!)
+                if (!nameplateOriginal.exists()) {
+                    _uiState.update {
+                        it.copy(isSubmitting = false, submitError = "Nameplate photo file is missing. Please retake.")
+                    }
+                    return@launch
+                }
+
+                val compressedNameplate = ImageCompressor.compressForUpload(appContext, nameplateOriginal.absolutePath)
+                if (compressedNameplate.absolutePath != nameplateOriginal.absolutePath) {
+                    compressedTempFiles += compressedNameplate
+                }
+                val nameplatePart = MultipartBody.Part.createFormData(
+                    "nameplate_photo",
+                    compressedNameplate.name,
+                    compressedNameplate.asRequestBody("image/jpeg".toMediaType())
+                )
+
+                val visitingCardPart = state.visitingCardPhotoPath?.takeIf { it.isNotBlank() }?.let { cardPath ->
+                    val cardOriginal = File(cardPath)
+                    if (cardOriginal.exists()) {
+                        val compressedCard = ImageCompressor.compressForUpload(appContext, cardOriginal.absolutePath)
+                        if (compressedCard.absolutePath != cardOriginal.absolutePath) {
+                            compressedTempFiles += compressedCard
+                        }
+                        MultipartBody.Part.createFormData(
+                            "visiting_card_photo",
+                            compressedCard.name,
+                            compressedCard.asRequestBody("image/jpeg".toMediaType())
+                        )
+                    } else {
+                        null
+                    }
+                }
+
+                val fields = buildMultipartFields(state)
+                val response = api.createDoctorProposal(
+                    fields = fields,
+                    nameplatePhoto = nameplatePart,
+                    visitingCardPhoto = visitingCardPart
+                )
+                val body = response.body()
+
+                if (response.isSuccessful && body?.success == true) {
+                    // Clean up local captured photos once proposal is accepted by the server.
+                    runCatching { nameplateOriginal.delete() }
+                    state.visitingCardPhotoPath?.let { path -> runCatching { File(path).delete() } }
+
+                    _uiState.update {
+                        it.copy(
+                            isSubmitting = false,
+                            submitSuccessMessage = body.message ?: "Doctor proposal submitted successfully."
+                        )
+                    }
+                } else {
+                    val errMsg = body?.message ?: parseError(
+                        response.errorBody()?.string(),
+                        "Submission failed (${response.code()})."
+                    )
+                    _uiState.update { it.copy(isSubmitting = false, submitError = errMsg) }
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isSubmitting = false,
+                        submitError = e.message ?: "Network error while submitting doctor proposal."
+                    )
+                }
+            } finally {
+                compressedTempFiles.forEach { file ->
+                    if (file.exists()) runCatching { file.delete() }
+                }
+            }
+        }
+    }
+
+    private fun buildMultipartFields(state: CreateDoctorUiState): Map<String, RequestBody> {
+        val textType = "text/plain".toMediaType()
+        fun String.asTextBody(): RequestBody = toRequestBody(textType)
+
+        val map = linkedMapOf<String, RequestBody>(
+            "full_name" to state.fullName.trim().asTextBody(),
+            "phone_number" to state.phoneNumber.trim().asTextBody(),
+            "is_qualified" to state.isQualified.toString().asTextBody(),
+            "degree" to state.degree.trim().asTextBody(),
+            "specialize_degrees" to gson.toJson(state.specializeDegrees).asTextBody(),
+            "specialty" to state.specialty.trim().asTextBody(),
+            "designation" to state.designation.trim().asTextBody(),
+            "doctor_class" to state.doctorClass.trim().asTextBody(),
+            "chamber_type" to state.chamberType.trim().asTextBody(),
+            "chamber_name" to state.chamberName.trim().asTextBody(),
+            "chamber_address" to state.chamberAddress.trim().asTextBody(),
+            "territory_id" to (state.selectedTerritoryId ?: 0).toString().asTextBody(),
+            "visiting_shift" to state.visitingShift.trim().asTextBody(),
+            "visiting_days" to gson.toJson(state.visitingDays).asTextBody(),
+            "patients_per_day" to state.patientsPerDay.trim().asTextBody(),
+            "chamber_category" to state.chamberCategory.trim().asTextBody(),
+            "target_brands" to gson.toJson(
+                state.targetBrands.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            ).asTextBody(),
+            "gps_lat" to (state.gpsLat ?: 0.0).toString().asTextBody(),
+            "gps_lng" to (state.gpsLng ?: 0.0).toString().asTextBody(),
+            "gps_location_name" to state.gpsLocationName.asTextBody(),
+            "gps_accuracy" to (state.gpsAccuracy ?: 0f).toString().asTextBody(),
+            "gps_timestamp" to state.gpsTimestamp.asTextBody()
+        )
+
+        if (state.bmdcCode.isNotBlank()) map["bmdc_code"] = state.bmdcCode.trim().asTextBody()
+        if (state.dobDayMonth.isNotBlank()) map["dob_day_month"] = state.dobDayMonth.asTextBody()
+        if (state.marriageDayMonth.isNotBlank()) map["marriage_day_month"] = state.marriageDayMonth.asTextBody()
+        if (state.gender.isNotBlank()) map["gender"] = state.gender.asTextBody()
+        if (state.religion.isNotBlank()) map["religion"] = state.religion.asTextBody()
+        if (state.morningInstitute.isNotBlank()) map["morning_institute"] = state.morningInstitute.asTextBody()
+        if (state.existingDoctorId != null) map["existing_doctor_id"] = state.existingDoctorId.toString().asTextBody()
+        if (state.chamberPhone.isNotBlank()) map["chamber_phone"] = state.chamberPhone.trim().asTextBody()
+        if (state.workLocation.isNotBlank()) map["work_location"] = state.workLocation.trim().asTextBody()
+
+        return map
+    }
+
+    private fun parseError(errorBody: String?, fallback: String): String {
+        if (errorBody.isNullOrBlank()) return fallback
+        return runCatching {
+            gson.fromJson(errorBody, ApiErrorResponse::class.java)
+                ?.message
+                ?.takeIf { it.isNotBlank() }
+                ?: fallback
+        }.getOrDefault(fallback)
+    }
+
+    class Factory(
+        private val api: PharmaDcrApi,
+        private val sessionManager: SessionManager,
+        private val appContext: Context
+    ) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return CreateDoctorViewModel(api, sessionManager, appContext.applicationContext) as T
+        }
+    }
+}
