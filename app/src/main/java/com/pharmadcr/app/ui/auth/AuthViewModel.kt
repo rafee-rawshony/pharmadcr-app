@@ -67,7 +67,12 @@ class AuthViewModel(
         }
     }
 
-    fun changePassword(currentPassword: String, newPassword: String, confirmPassword: String) {
+    fun changePassword(
+        currentPassword: String,
+        newPassword: String,
+        confirmPassword: String,
+        onSuccess: ((String) -> Unit)? = null
+    ) {
         when {
             currentPassword.isBlank() || newPassword.isBlank() || confirmPassword.isBlank() -> {
                 _uiState.update { it.copy(errorMessage = "All password fields are required") }
@@ -96,6 +101,7 @@ class AuthViewModel(
                     errorMessage = result.exceptionOrNull()?.message
                 )
             }
+            result.getOrNull()?.let { msg -> onSuccess?.invoke(msg) }
         }
     }
 

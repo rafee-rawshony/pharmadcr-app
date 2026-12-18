@@ -1,6 +1,6 @@
 package com.pharmadcr.app.ui.main
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,39 +11,45 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.material.icons.automirrored.outlined.Logout
-import androidx.compose.material.icons.outlined.CameraAlt
-import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.HowToReg
-import androidx.compose.material.icons.outlined.LocalHospital
+import androidx.compose.material.icons.outlined.LockReset
+import androidx.compose.material.icons.outlined.MedicalServices
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.Photo
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -59,330 +65,127 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.pharmadcr.app.data.local.SessionManager
 import com.pharmadcr.app.data.local.UserSession
-import com.pharmadcr.app.data.local.db.DoctorEntity
-import com.pharmadcr.app.data.local.db.TourPlanEntity
-import com.pharmadcr.app.data.remote.dto.MpoActivityDto
-import com.pharmadcr.app.ui.camera.InAppCameraScreen
-import com.pharmadcr.app.ui.doctors.AddDoctorScreen
-import com.pharmadcr.app.ui.doctors.AddDoctorViewModel
-import com.pharmadcr.app.ui.doctors.DoctorsScreen
-import com.pharmadcr.app.ui.doctors.DoctorsViewModel
-import com.pharmadcr.app.ui.manager.ActivityLogsScreen
-import com.pharmadcr.app.ui.manager.AssignTourPlanScreen
-import com.pharmadcr.app.ui.manager.ManagerApprovalsTabContent
-import com.pharmadcr.app.ui.manager.ManagerUiState
-import com.pharmadcr.app.ui.manager.ManagerViewModel
-import com.pharmadcr.app.ui.manager.MpoChamberProgressSheet
-import com.pharmadcr.app.ui.prescriptions.DraftPrescriptionsScreen
-import com.pharmadcr.app.ui.prescriptions.PrescriptionViewModel
-import com.pharmadcr.app.ui.stock.StockInventoryScreen
-import com.pharmadcr.app.ui.sync.DashboardSummary
-import com.pharmadcr.app.ui.sync.SyncViewModel
-import com.pharmadcr.app.ui.tasks.DoctorTasksScreen
-import com.pharmadcr.app.ui.visits.DoctorCallScreen
-import com.pharmadcr.app.ui.visits.VisitViewModel
-import com.pharmadcr.app.ui.visits.VisitsScreen
+import com.pharmadcr.app.data.remote.PharmaDcrApi
+import com.pharmadcr.app.data.remote.dto.MpoCallItemDto
+import com.pharmadcr.app.ui.auth.AuthUiState
+import com.pharmadcr.app.ui.components.ZoomableImageDialog
+import com.pharmadcr.app.ui.doctors.CreateDoctorScreen
+import com.pharmadcr.app.ui.doctors.CreateDoctorViewModel
+import com.pharmadcr.app.ui.visits.CallDoctorScreen
+import com.pharmadcr.app.ui.visits.CallDoctorViewModel
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 private enum class MainTab(val label: String, val icon: ImageVector) {
     HOME("Home", Icons.Outlined.Home),
-    APPROVALS("Approvals", Icons.Outlined.HowToReg),
-    DOCTORS("Doctors", Icons.Outlined.LocalHospital),
-    VISITS("Visits", Icons.AutoMirrored.Outlined.FactCheck),
     PROFILE("Profile", Icons.Outlined.Person)
 }
-
-private data class ActiveCallTarget(
-    val doctor: DoctorEntity,
-    val planId: Int? = null
-)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainShellScreen(
     session: UserSession,
-    syncViewModel: SyncViewModel,
-    doctorsViewModel: DoctorsViewModel,
-    addDoctorViewModel: AddDoctorViewModel,
-    visitViewModel: VisitViewModel,
-    prescriptionViewModel: PrescriptionViewModel,
-    managerViewModel: ManagerViewModel? = null,
+    api: PharmaDcrApi,
+    sessionManager: SessionManager,
+    homeViewModel: HomeViewModel,
+    authUiState: AuthUiState,
+    onChangePassword: (current: String, new: String, confirm: String, onSuccess: (String) -> Unit) -> Unit,
+    onClearAuthError: () -> Unit,
     onLogoutClick: () -> Unit
 ) {
-    val isManagerOrAdmin = session.role.equals("MANAGER", ignoreCase = true) ||
-        session.role.equals("ADMIN", ignoreCase = true)
-    val isAdmin = session.role.equals("ADMIN", ignoreCase = true)
-
-    val visibleTabs = remember(isManagerOrAdmin) {
-        if (isManagerOrAdmin) {
-            listOf(MainTab.HOME, MainTab.APPROVALS, MainTab.DOCTORS, MainTab.VISITS, MainTab.PROFILE)
-        } else {
-            listOf(MainTab.HOME, MainTab.DOCTORS, MainTab.VISITS, MainTab.PROFILE)
-        }
-    }
+    val context = LocalContext.current
+    val homeUiState by homeViewModel.uiState.collectAsState()
 
     var currentTab by rememberSaveable { mutableStateOf(MainTab.HOME) }
-    var activeCall by remember { mutableStateOf<ActiveCallTarget?>(null) }
-    var showAddDoctor by rememberSaveable { mutableStateOf(false) }
-    var preselectedTaskId by rememberSaveable { mutableStateOf<Int?>(null) }
+    var showCreateDoctor by rememberSaveable { mutableStateOf(false) }
+    var showCallDoctor by rememberSaveable { mutableStateOf(false) }
+    var createFlowSeed by rememberSaveable { mutableIntStateOf(0) }
+    var callFlowSeed by rememberSaveable { mutableIntStateOf(0) }
 
-    // Doctor Tasks & Stock Inventory overlay states
-    var showDoctorTasks by rememberSaveable { mutableStateOf(false) }
-    var showStockInventory by rememberSaveable { mutableStateOf(false) }
-    var stockInitialTab by rememberSaveable { mutableIntStateOf(0) }
-    var showAssignTourPlan by rememberSaveable { mutableStateOf(false) }
-    var showActivityLogs by rememberSaveable { mutableStateOf(false) }
-
-    // Batch prescription camera & draft tagging states
-    var showBatchCamera by rememberSaveable { mutableStateOf(false) }
-    var showDraftPrescriptions by rememberSaveable { mutableStateOf(false) }
-    var postCallDoctorPrompt by remember { mutableStateOf<DoctorEntity?>(null) }
-
-    val summary by syncViewModel.dashboardSummary.collectAsState()
-    val tourPlans by syncViewModel.tourPlans.collectAsState()
-    val allDoctors by visitViewModel.doctors.collectAsState()
-    val allProducts by visitViewModel.products.collectAsState()
-    val sampleStocks by visitViewModel.sampleStocks.collectAsState()
-    val giftItems by visitViewModel.giftItems.collectAsState()
-    val allTasks by addDoctorViewModel.allTasks.collectAsState()
-    val calledDoctorIdsToday by visitViewModel.calledDoctorIdsToday.collectAsState()
-    val draftPrescriptions by prescriptionViewModel.draftPrescriptions.collectAsState()
-    val draftCountByDoctorId by prescriptionViewModel.draftCountByDoctorId.collectAsState()
-    val unassignedDraftCount by prescriptionViewModel.unassignedDraftCount.collectAsState()
-    val capturedInSessionCount by prescriptionViewModel.capturedInSessionCount.collectAsState()
-    val managerUiState = managerViewModel?.uiState?.collectAsState()?.value
-    val mpoChambersState = managerViewModel?.mpoChambersState?.collectAsState()?.value
+    var showChangePasswordDialog by rememberSaveable { mutableStateOf(false) }
+    var previewPrescriptionUrl by remember { mutableStateOf<String?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
-    fun openBatchPrescriptionCamera(doctor: DoctorEntity?) {
-        prescriptionViewModel.startCaptureSession(doctor)
-        showBatchCamera = true
-    }
-
-    fun openDraftPrescriptions(doctor: DoctorEntity?) {
-        prescriptionViewModel.setDraftDoctorFilter(doctor)
-        showDraftPrescriptions = true
-    }
-
-    // 1. Multi-shot In-App Camera for Prescriptions
-    if (showBatchCamera) {
-        InAppCameraScreen(
-            title = "Capture Prescription",
-            hintText = "Capture one or multiple prescriptions, then tap Done",
-            capturedCount = capturedInSessionCount,
-            onPhotoCaptured = { path ->
-                prescriptionViewModel.onPhotoCapturedInSession(path)
-            },
-            onDoneClick = {
-                showBatchCamera = false
-                showDraftPrescriptions = true
-            },
-            onCloseClick = {
-                showBatchCamera = false
-                if (capturedInSessionCount > 0) {
-                    showDraftPrescriptions = true
-                }
-            }
+    if (showCreateDoctor) {
+        val createViewModel: CreateDoctorViewModel = viewModel(
+            key = "create_doctor_$createFlowSeed",
+            factory = CreateDoctorViewModel.Factory(
+                api = api,
+                sessionManager = sessionManager,
+                appContext = context.applicationContext
+            )
         )
-        return
-    }
-
-    // 2. Draft Prescriptions List & Zoom + Medicine Search Tagging Screen
-    if (showDraftPrescriptions) {
-        DraftPrescriptionsScreen(
-            prescriptionViewModel = prescriptionViewModel,
-            onCaptureMoreClick = {
-                val activeFilter = prescriptionViewModel.doctorFilter.value
-                showDraftPrescriptions = false
-                openBatchPrescriptionCamera(activeFilter)
-            },
-            onBackClick = {
-                prescriptionViewModel.setDraftDoctorFilter(null)
-                showDraftPrescriptions = false
-            },
-            onDraftSubmitted = { message ->
-                scope.launch {
-                    snackbarHostState.showSnackbar(message)
-                }
-            }
-        )
-        return
-    }
-
-    // 3. Add New Doctor Screen
-    if (showAddDoctor) {
-        AddDoctorScreen(
-            addDoctorViewModel = addDoctorViewModel,
-            preselectedTaskId = preselectedTaskId,
-            onBackClick = {
-                showAddDoctor = false
-                preselectedTaskId = null
-            },
+        CreateDoctorScreen(
+            viewModel = createViewModel,
+            onBackClick = { showCreateDoctor = false },
             onDoctorSubmitted = { message ->
-                showAddDoctor = false
-                preselectedTaskId = null
-                managerViewModel?.loadDashboard()
-                scope.launch {
-                    snackbarHostState.showSnackbar(message)
-                }
-            }
-        )
-        return
-    }
-
-    // 4. Doctor Discovery Tasks Screen
-    if (showDoctorTasks) {
-        DoctorTasksScreen(
-            tasks = allTasks,
-            onStartTaskClick = { taskId ->
-                showDoctorTasks = false
-                preselectedTaskId = taskId
-                showAddDoctor = true
-            },
-            onBackClick = { showDoctorTasks = false }
-        )
-        return
-    }
-
-    // 5. Sample & Gift Stock Inventory Screen
-    if (showStockInventory) {
-        StockInventoryScreen(
-            initialTab = stockInitialTab,
-            products = allProducts,
-            sampleStocks = sampleStocks,
-            giftItems = giftItems,
-            onBackClick = { showStockInventory = false }
-        )
-        return
-    }
-
-    // 6. Assign Tour Plan Screen (Manager & Admin)
-    if (showAssignTourPlan && managerViewModel != null) {
-        AssignTourPlanScreen(
-            managerViewModel = managerViewModel,
-            doctors = allDoctors,
-            onBackClick = { showAssignTourPlan = false },
-            onAssigned = { message ->
-                showAssignTourPlan = false
+                showCreateDoctor = false
                 scope.launch { snackbarHostState.showSnackbar(message) }
             }
         )
         return
     }
 
-    // 7. Activity Logs Screen (ADMIN only)
-    if (showActivityLogs && isAdmin && managerViewModel != null) {
-        ActivityLogsScreen(
-            managerViewModel = managerViewModel,
-            onBackClick = { showActivityLogs = false }
+    if (showCallDoctor) {
+        val callViewModel: CallDoctorViewModel = viewModel(
+            key = "call_doctor_$callFlowSeed",
+            factory = CallDoctorViewModel.Factory(
+                api = api,
+                sessionManager = sessionManager,
+                appContext = context.applicationContext
+            )
         )
-        return
-    }
-
-    // 8. MPO Chamber Progress Bottom Sheet (Manager & Admin)
-    if (mpoChambersState?.mpo != null && managerViewModel != null) {
-        MpoChamberProgressSheet(
-            state = mpoChambersState,
-            onDismiss = { managerViewModel.closeMpoChamberProgress() }
-        )
-    }
-
-    // 9. GPS-Verified Doctor Call Screen (Available for MPO, Manager, and Admin)
-    val target = activeCall
-    if (target != null) {
-        DoctorCallScreen(
-            doctor = target.doctor,
-            planId = target.planId,
-            visitViewModel = visitViewModel,
-            onBackClick = { activeCall = null },
-            onCallCompleted = {
-                val completedDoctor = target.doctor
-                activeCall = null
-                currentTab = MainTab.VISITS
-                postCallDoctorPrompt = completedDoctor
-                scope.launch {
-                    snackbarHostState.showSnackbar("Doctor call saved for ${completedDoctor.fullName}")
-                }
+        CallDoctorScreen(
+            viewModel = callViewModel,
+            onBackClick = { showCallDoctor = false },
+            onCallSubmitted = { message ->
+                showCallDoctor = false
+                homeViewModel.loadTodayCalls()
+                scope.launch { snackbarHostState.showSnackbar(message) }
             }
         )
         return
-    }
-
-    val promptDoctor = postCallDoctorPrompt
-    if (promptDoctor != null) {
-        AlertDialog(
-            onDismissRequest = { postCallDoctorPrompt = null },
-            title = { Text("Capture Prescriptions?") },
-            text = {
-                Text(
-                    "Do you want to capture prescriptions for ${promptDoctor.fullName} now? " +
-                        "You can take multiple photos and tag medicines later."
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        postCallDoctorPrompt = null
-                        openBatchPrescriptionCamera(promptDoctor)
-                    }
-                ) {
-                    Text("Capture Now")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { postCallDoctorPrompt = null }) {
-                    Text("Later")
-                }
-            }
-        )
     }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
-                    val titleText = when {
-                        currentTab == MainTab.HOME && isManagerOrAdmin -> "PharmaDCR Manager"
-                        currentTab == MainTab.HOME -> "PharmaDCR"
-                        currentTab == MainTab.APPROVALS ->
-                            "Approvals (${managerUiState?.pendingDoctors?.size ?: 0})"
-                        else -> currentTab.label
-                    }
                     Text(
-                        text = titleText,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
+                        text = if (currentTab == MainTab.HOME) "PharmaDCR" else "Profile",
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 },
                 actions = {
-                    if (isManagerOrAdmin && managerViewModel != null && currentTab != MainTab.PROFILE) {
-                        if (isAdmin) {
-                            IconButton(onClick = { showActivityLogs = true }) {
-                                Icon(Icons.Outlined.History, contentDescription = "Activity Logs")
-                            }
-                        }
+                    if (currentTab == MainTab.HOME) {
                         IconButton(
-                            onClick = { managerViewModel.loadDashboard() },
-                            enabled = managerUiState?.isLoading != true
+                            onClick = { homeViewModel.refreshAll() },
+                            enabled = !homeUiState.isLoading
                         ) {
-                            Icon(Icons.Outlined.Refresh, contentDescription = "Refresh Manager Data")
+                            Icon(Icons.Outlined.Refresh, contentDescription = "Refresh")
                         }
                     }
                 }
             )
         },
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         bottomBar = {
             NavigationBar {
-                visibleTabs.forEach { tab ->
+                MainTab.entries.forEach { tab ->
                     NavigationBarItem(
                         selected = currentTab == tab,
                         onClick = { currentTab = tab },
@@ -397,505 +200,323 @@ fun MainShellScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .imePadding()
         ) {
             when (currentTab) {
                 MainTab.HOME -> HomeTabContent(
                     session = session,
-                    isManagerOrAdmin = isManagerOrAdmin,
-                    managerViewModel = managerViewModel,
-                    managerUiState = managerUiState,
-                    summary = summary,
-                    tourPlans = tourPlans,
-                    calledDoctorIdsToday = calledDoctorIdsToday,
-                    draftPrescriptionCount = draftPrescriptions.size,
-                    draftCountByDoctorId = draftCountByDoctorId,
-                    onCapturePrescriptionClick = { openBatchPrescriptionCamera(null) },
-                    onOpenDraftPrescriptionsClick = { openDraftPrescriptions(null) },
-                    onOpenAssignTourPlanClick = { showAssignTourPlan = true },
-                    onOpenApprovalsClick = { currentTab = MainTab.APPROVALS },
-                    onOpenDoctorsClick = { currentTab = MainTab.DOCTORS },
-                    onOpenSampleStocksClick = {
-                        stockInitialTab = 0
-                        showStockInventory = true
+                    homeUiState = homeUiState,
+                    onCreateDoctorClick = {
+                        createFlowSeed += 1
+                        showCreateDoctor = true
                     },
-                    onOpenGiftItemsClick = {
-                        stockInitialTab = 1
-                        showStockInventory = true
+                    onCallDoctorClick = {
+                        callFlowSeed += 1
+                        showCallDoctor = true
                     },
-                    onOpenTasksClick = { showDoctorTasks = true },
-                    onTourPlanClick = { plan ->
-                        val matchedDoctor = allDoctors.find { it.doctorId == plan.doctorId }
-                            ?: DoctorEntity(
-                                doctorId = plan.doctorId,
-                                fullName = plan.doctorName ?: "Doctor #${plan.doctorId}"
-                            )
-                        val isCalled = plan.status.equals("COMPLETED", ignoreCase = true) || plan.status.equals("VISITED", ignoreCase = true) ||
-                            calledDoctorIdsToday.contains(plan.doctorId)
-                        val pendingDraftsForDoc = draftCountByDoctorId[plan.doctorId] ?: 0
-
-                        if (isCalled && pendingDraftsForDoc > 0) {
-                            openDraftPrescriptions(matchedDoctor)
-                        } else if (isCalled) {
-                            scope.launch {
-                                snackbarHostState.showSnackbar("Doctor Call already completed in the current Call Plan.")
-                            }
-                        } else {
-                            activeCall = ActiveCallTarget(doctor = matchedDoctor, planId = plan.planId)
-                        }
-                    },
-                    onOpenMpoChamberProgress = { mpo ->
-                        managerViewModel?.openMpoChamberProgress(mpo)
-                    }
-                )
-
-                MainTab.APPROVALS -> ManagerApprovalsTabContent(
-                    uiState = managerUiState ?: ManagerUiState(),
-                    onApproveClick = { doctor ->
-                        managerViewModel?.approveDoctor(doctor) { msg ->
-                            scope.launch { snackbarHostState.showSnackbar(msg) }
-                        }
-                    },
-                    onRejectClick = { doctor, reason ->
-                        managerViewModel?.rejectDoctor(doctor, reason) { msg ->
-                            scope.launch { snackbarHostState.showSnackbar(msg) }
-                        }
-                    }
-                )
-
-                MainTab.DOCTORS -> DoctorsScreen(
-                    doctorsViewModel = doctorsViewModel,
-                    calledDoctorIdsToday = calledDoctorIdsToday,
-                    draftCountByDoctorId = draftCountByDoctorId,
-                    unassignedDraftCount = unassignedDraftCount,
-                    onStartVisitClick = { doctor ->
-                        val matchingPlanId = tourPlans
-                            .firstOrNull { it.doctorId == doctor.doctorId && !it.status.equals("COMPLETED", true) }
-                            ?.planId
-                        activeCall = ActiveCallTarget(doctor = doctor, planId = matchingPlanId)
-                    },
-                    onOpenDraftPrescriptionsClick = { doctor ->
-                        val hasDoctorSpecificDrafts = (draftCountByDoctorId[doctor.doctorId] ?: 0) > 0
-                        if (hasDoctorSpecificDrafts) {
-                            openDraftPrescriptions(doctor)
-                        } else {
-                            prescriptionViewModel.setDraftDoctorFilter(null)
-                            prescriptionViewModel.rememberDoctorForUnassignedDrafts(doctor)
-                            showDraftPrescriptions = true
-                        }
-                    },
-                    onCapturePrescriptionClick = { doctor ->
-                        openBatchPrescriptionCamera(doctor)
-                    },
-                    onAddDoctorClick = {
-                        preselectedTaskId = null
-                        showAddDoctor = true
-                    }
-                )
-
-                MainTab.VISITS -> VisitsScreen(
-                    visitViewModel = visitViewModel,
-                    prescriptionViewModel = prescriptionViewModel,
-                    onOpenDraftsClick = { openDraftPrescriptions(null) }
+                    onRetryCalls = { homeViewModel.loadTodayCalls() },
+                    onPreviewPhoto = { url -> previewPrescriptionUrl = url }
                 )
 
                 MainTab.PROFILE -> ProfileTabContent(
                     session = session,
+                    onChangePasswordClick = {
+                        onClearAuthError()
+                        showChangePasswordDialog = true
+                    },
                     onLogoutClick = onLogoutClick
                 )
             }
         }
+    }
+
+    previewPrescriptionUrl?.let { url ->
+        ZoomableImageDialog(
+            photoPath = null,
+            title = "Prescription Photo",
+            imageUrl = url,
+            onDismiss = { previewPrescriptionUrl = null }
+        )
+    }
+
+    if (showChangePasswordDialog) {
+        ChangePasswordDialog(
+            uiState = authUiState,
+            onClearError = onClearAuthError,
+            onDismiss = {
+                if (!authUiState.isLoading) {
+                    onClearAuthError()
+                    showChangePasswordDialog = false
+                }
+            },
+            onSubmit = { current, newPwd, confirm ->
+                onChangePassword(current, newPwd, confirm) { msg ->
+                    showChangePasswordDialog = false
+                    scope.launch { snackbarHostState.showSnackbar(msg) }
+                }
+            }
+        )
     }
 }
 
 @Composable
 private fun HomeTabContent(
     session: UserSession,
-    isManagerOrAdmin: Boolean,
-    managerViewModel: ManagerViewModel?,
-    managerUiState: ManagerUiState?,
-    summary: DashboardSummary,
-    tourPlans: List<TourPlanEntity>,
-    calledDoctorIdsToday: Set<Int>,
-    draftPrescriptionCount: Int,
-    draftCountByDoctorId: Map<Int, Int>,
-    onCapturePrescriptionClick: () -> Unit,
-    onOpenDraftPrescriptionsClick: () -> Unit,
-    onOpenAssignTourPlanClick: () -> Unit,
-    onOpenApprovalsClick: () -> Unit,
-    onOpenDoctorsClick: () -> Unit,
-    onOpenSampleStocksClick: () -> Unit,
-    onOpenGiftItemsClick: () -> Unit,
-    onOpenTasksClick: () -> Unit,
-    onTourPlanClick: (TourPlanEntity) -> Unit,
-    onOpenMpoChamberProgress: (MpoActivityDto) -> Unit
+    homeUiState: HomeUiState,
+    onCreateDoctorClick: () -> Unit,
+    onCallDoctorClick: () -> Unit,
+    onRetryCalls: () -> Unit,
+    onPreviewPhoto: (String) -> Unit
 ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp)
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Spacer(modifier = Modifier.height(4.dp))
-
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        // Compact MPO Basic Info Card
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = session.fullName,
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
-                    val subtitle = session.areaName.ifBlank {
-                        session.territoryName.ifBlank { session.username }
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Text(
+                            text = session.sapEmployeeCode.ifBlank { session.username },
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
                     }
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
-                AssistChip(
-                    onClick = {},
-                    label = { Text(session.role) }
+
+                val metaItems = listOfNotNull(
+                    session.territoryName.takeIf { it.isNotBlank() }?.let { "Territory: $it" },
+                    session.managerName.takeIf { it.isNotBlank() }?.let { "Manager: $it" }
                 )
-            }
-        }
-
-        // Manager-specific Pending Doctor Approvals banner
-        val pendingApprovalCount = managerUiState?.pendingDoctors?.size ?: 0
-        if (isManagerOrAdmin && pendingApprovalCount > 0) {
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onOpenApprovalsClick)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.HowToReg,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                if (metaItems.isNotEmpty()) {
+                    Text(
+                        text = metaItems.joinToString("\n"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                        Text(
-                            text = "Pending Doctor Approvals ($pendingApprovalCount)",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "Tap to verify BMDC, GPS & nameplate photo",
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
                 }
             }
         }
 
-        if (isManagerOrAdmin && managerViewModel != null) {
-            OutlinedButton(
-                onClick = onOpenAssignTourPlanClick,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-            ) {
-                Icon(Icons.AutoMirrored.Outlined.FactCheck, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Assign Call Plan to MPO")
-            }
-        }
-
-        OutlinedButton(
-            onClick = onCapturePrescriptionClick,
+        // Primary Actions: Create a Doctor & Call a Doctor
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp)
+                .height(IntrinsicSize.Max),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Icon(Icons.Outlined.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(8.dp))
-            Text("Capture Prescription")
-        }
-
-        if (draftPrescriptionCount > 0) {
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer
-                ),
+            Button(
+                onClick = onCreateDoctorClick,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onOpenDraftPrescriptionsClick)
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .height(54.dp),
+                shape = RoundedCornerShape(12.dp)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.PhotoLibrary,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
-                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                        Text(
-                            text = "Draft Prescriptions ($draftPrescriptionCount)",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = "Tap to zoom, assign doctor & tag medicines",
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+                Icon(Icons.Outlined.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Create a Doctor", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+
+            FilledTonalButton(
+                onClick = onCallDoctorClick,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .height(54.dp),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(Icons.Outlined.MedicalServices, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Call a Doctor", maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
 
-        if (isManagerOrAdmin && managerUiState != null) {
+        // Today's Calls Header + Count Badge
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Text(
-                text = "Team Overview",
+                text = "Today's Calls",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
-
-            Row(
-                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = MaterialTheme.colorScheme.secondaryContainer
             ) {
-                StatCard(
-                    label = "Pending Doctors",
-                    count = pendingApprovalCount,
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                    onClick = onOpenApprovalsClick
-                )
-                StatCard(
-                    label = "Team MPOs",
-                    count = managerUiState.summary.totalMpos,
-                    modifier = Modifier.weight(1f).fillMaxHeight()
+                Text(
+                    text = "${homeUiState.calls.size} Calls",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                 )
             }
+        }
 
-            if (managerUiState.teamActivity.isNotEmpty() && managerViewModel != null) {
-                Text(
-                    text = "MPO Chamber Progress (Tap to Inspect)",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+        if (homeUiState.isLoading) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+        }
 
-                managerUiState.teamActivity.forEach { mpo ->
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onOpenMpoChamberProgress(mpo) }
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                Text(
-                                    text = mpo.fullName,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                val sub = listOfNotNull(
-                                    mpo.territoryName?.takeIf { it.isNotBlank() },
-                                    "${mpo.visitCount} Calls • ${mpo.prescriptionCount} Rx"
-                                ).joinToString(" • ")
-                                Text(
-                                    text = sub,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            AssistChip(
-                                onClick = { onOpenMpoChamberProgress(mpo) },
-                                label = {
-                                    Text("${mpo.effectiveCompletedCalls}/${mpo.effectiveAssignedCalls} Calls Done")
-                                }
-                            )
-                        }
+        homeUiState.errorMessage?.let { error ->
+            Surface(
+                color = MaterialTheme.colorScheme.errorContainer,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = error,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = onRetryCalls) {
+                        Text("Retry")
                     }
                 }
             }
         }
 
-        Text(
-            text = "My Field Overview",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold
-        )
-
-        Row(
-            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            StatCard("Doctors", summary.doctorCount, Modifier.weight(1f).fillMaxHeight(), onClick = onOpenDoctorsClick)
-            StatCard("Physician Samples", summary.productCount, Modifier.weight(1f).fillMaxHeight(), onClick = onOpenSampleStocksClick)
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            StatCard("Physician Samples", summary.sampleStockCount, Modifier.weight(1f).fillMaxHeight(), onClick = onOpenSampleStocksClick)
-            StatCard("Promotional Gifts", summary.giftItemCount, Modifier.weight(1f).fillMaxHeight(), onClick = onOpenGiftItemsClick)
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            StatCard("Call Plans", summary.tourPlanCount, Modifier.weight(1f).fillMaxHeight())
-            StatCard("Tasks", summary.taskCount, Modifier.weight(1f).fillMaxHeight(), onClick = onOpenTasksClick)
-        }
-
-        Text(
-            text = "Active Call Plan",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold
-        )
-
-        if (tourPlans.isEmpty()) {
-            Card(modifier = Modifier.fillMaxWidth()) {
+        if (!homeUiState.isLoading && homeUiState.calls.isEmpty() && homeUiState.errorMessage == null) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+            ) {
                 Text(
-                    text = "No scheduled doctor calls in the active Call Plan",
+                    text = "No calls logged today yet. Tap \"Call a Doctor\" to submit your first visit.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(16.dp)
                 )
             }
         } else {
-            tourPlans.forEach { plan ->
-                val isCompleted = plan.status.equals("COMPLETED", ignoreCase = true) || plan.status.equals("VISITED", ignoreCase = true) ||
-                    calledDoctorIdsToday.contains(plan.doctorId)
-                val pendingDrafts = draftCountByDoctorId[plan.doctorId] ?: 0
-                val isActionable = !isCompleted || pendingDrafts > 0
-
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(enabled = isActionable) { onTourPlanClick(plan) }
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text(
-                                text = plan.doctorName ?: "Doctor #${plan.doctorId}",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            val subtitle = when {
-                                isCompleted && pendingDrafts > 0 -> "$pendingDrafts draft Rx pending — tap to submit"
-                                isCompleted -> "Called"
-                                else -> "Tap to start GPS chamber call"
-                            }
-                            Text(
-                                text = subtitle,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (isCompleted && pendingDrafts > 0) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        AssistChip(
-                            onClick = {},
-                            label = {
-                                val badge = when {
-                                    isCompleted && pendingDrafts > 0 -> "$pendingDrafts Draft Rx"
-                                    isCompleted -> "COMPLETED"
-                                    else -> plan.status
-                                }
-                                Text(badge)
-                            }
-                        )
-                    }
-                }
+            homeUiState.calls.forEach { call ->
+                TodayCallCard(
+                    call = call,
+                    onPreviewPhoto = onPreviewPhoto
+                )
             }
         }
 
-        Spacer(modifier = Modifier.height(32.dp))
+        Spacer(modifier = Modifier.height(16.dp))
     }
 }
 
 @Composable
-private fun StatCard(
-    label: String,
-    count: Int,
-    modifier: Modifier = Modifier,
-    onClick: (() -> Unit)? = null
+private fun TodayCallCard(
+    call: MpoCallItemDto,
+    onPreviewPhoto: (String) -> Unit
 ) {
     Card(
-        modifier = if (onClick != null) modifier.clickable(onClick = onClick) else modifier
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text(
-                text = "$count",
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = call.doctorName?.takeIf { it.isNotBlank() } ?: "Doctor",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                call.visitShift?.takeIf { it.isNotBlank() }?.let { shift ->
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Text(
+                            text = shift,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+            }
+
+            call.chamberName?.takeIf { it.isNotBlank() }?.let { chamber ->
+                Text(
+                    text = chamber,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            val timeAndGps = listOfNotNull(
+                call.visitTime?.takeIf { it.isNotBlank() } ?: call.visitDate?.takeIf { it.isNotBlank() },
+                call.gpsAccuracyMeters?.let { "GPS ±${it.roundToInt()}m" },
+                call.distanceMeters?.let { "${it.roundToInt()}m away" }
+            ).joinToString(" • ")
+
+            if (timeAndGps.isNotBlank()) {
+                Text(
+                    text = timeAndGps,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            call.prescriptionPhotoUrl?.takeIf { it.isNotBlank() }?.let { photoUrl ->
+                TextButton(
+                    onClick = { onPreviewPhoto(photoUrl) },
+                    modifier = Modifier.align(Alignment.End)
+                ) {
+                    Icon(Icons.Outlined.Photo, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("View Prescription")
+                }
+            }
         }
     }
 }
@@ -903,18 +524,25 @@ private fun StatCard(
 @Composable
 private fun ProfileTabContent(
     session: UserSession,
+    onChangePasswordClick: () -> Unit,
     onLogoutClick: () -> Unit
 ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Card(modifier = Modifier.fillMaxWidth()) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+        ) {
             Column(
                 modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
                     text = session.fullName,
@@ -924,41 +552,57 @@ private fun ProfileTabContent(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${session.username} • ${session.role}",
+                    text = "${session.sapEmployeeCode.ifBlank { session.username }} • ${session.role}",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    color = MaterialTheme.colorScheme.primary
                 )
 
                 HorizontalDivider()
 
+                ProfileRow("Employee Code", session.sapEmployeeCode.ifBlank { session.username })
+                if (session.mobile.isNotBlank()) {
+                    ProfileRow("Phone", session.mobile)
+                }
                 if (session.territoryName.isNotBlank()) {
                     ProfileRow("Territory", session.territoryName)
-                }
-                if (session.areaName.isNotBlank()) {
-                    ProfileRow("Area", session.areaName)
                 }
                 if (session.managerName.isNotBlank()) {
                     ProfileRow("Reporting Manager", session.managerName)
                 }
+                ProfileRow("Role", session.role)
             }
+        }
+
+        OutlinedButton(
+            onClick = onChangePasswordClick,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Icon(Icons.Outlined.LockReset, contentDescription = null)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Change Password")
         }
 
         Button(
             onClick = onLogoutClick,
-            modifier = Modifier.fillMaxWidth()
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp),
+            shape = RoundedCornerShape(12.dp)
         ) {
             Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null)
-            Spacer(modifier = Modifier.padding(horizontal = 4.dp))
-            Text("Sign Out")
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Logout")
         }
     }
 }
 
 @Composable
 private fun ProfileRow(label: String, value: String) {
-    Column {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
@@ -966,7 +610,116 @@ private fun ProfileRow(label: String, value: String) {
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.bodyMedium
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium
         )
     }
+}
+
+@Composable
+private fun ChangePasswordDialog(
+    uiState: AuthUiState,
+    onClearError: () -> Unit,
+    onDismiss: () -> Unit,
+    onSubmit: (current: String, newPwd: String, confirm: String) -> Unit
+) {
+    var currentPassword by rememberSaveable { mutableStateOf("") }
+    var newPassword by rememberSaveable { mutableStateOf("") }
+    var confirmPassword by rememberSaveable { mutableStateOf("") }
+    var showPasswords by rememberSaveable { mutableStateOf(false) }
+
+    val transformation = if (showPasswords) {
+        VisualTransformation.None
+    } else {
+        PasswordVisualTransformation()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = "Change Password",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = currentPassword,
+                    onValueChange = {
+                        currentPassword = it
+                        if (uiState.errorMessage != null) onClearError()
+                    },
+                    label = { Text("Current Password") },
+                    singleLine = true,
+                    enabled = !uiState.isLoading,
+                    visualTransformation = transformation,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    trailingIcon = {
+                        IconButton(onClick = { showPasswords = !showPasswords }) {
+                            Icon(
+                                imageVector = if (showPasswords) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                contentDescription = "Toggle password visibility"
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = newPassword,
+                    onValueChange = {
+                        newPassword = it
+                        if (uiState.errorMessage != null) onClearError()
+                    },
+                    label = { Text("New Password (min 6 chars)") },
+                    singleLine = true,
+                    enabled = !uiState.isLoading,
+                    visualTransformation = transformation,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = confirmPassword,
+                    onValueChange = {
+                        confirmPassword = it
+                        if (uiState.errorMessage != null) onClearError()
+                    },
+                    label = { Text("Confirm New Password") },
+                    singleLine = true,
+                    enabled = !uiState.isLoading,
+                    visualTransformation = transformation,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (!uiState.errorMessage.isNullOrBlank()) {
+                    Text(
+                        text = uiState.errorMessage,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSubmit(currentPassword, newPassword, confirmPassword) },
+                enabled = !uiState.isLoading
+            ) {
+                if (uiState.isLoading) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                } else {
+                    Text("Update")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !uiState.isLoading) {
+                Text("Cancel")
+            }
+        }
+    )
 }

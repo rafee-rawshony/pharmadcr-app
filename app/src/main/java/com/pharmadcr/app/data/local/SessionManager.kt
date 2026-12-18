@@ -24,7 +24,9 @@ data class UserSession(
     val mustChangePassword: Boolean,
     val territoryName: String,
     val areaName: String,
-    val managerName: String
+    val managerName: String,
+    val sapEmployeeCode: String = "",
+    val mobile: String = ""
 )
 
 class SessionManager(private val context: Context) {
@@ -39,6 +41,8 @@ class SessionManager(private val context: Context) {
         val TERRITORY_NAME = stringPreferencesKey("territory_name")
         val AREA_NAME = stringPreferencesKey("area_name")
         val MANAGER_NAME = stringPreferencesKey("manager_name")
+        val SAP_EMPLOYEE_CODE = stringPreferencesKey("sap_employee_code")
+        val MOBILE = stringPreferencesKey("mobile")
         val LAST_SYNCED_AT = stringPreferencesKey("last_synced_at")
     }
 
@@ -57,7 +61,9 @@ class SessionManager(private val context: Context) {
                 mustChangePassword = prefs[Keys.MUST_CHANGE_PASSWORD] ?: false,
                 territoryName = prefs[Keys.TERRITORY_NAME] ?: "",
                 areaName = prefs[Keys.AREA_NAME] ?: "",
-                managerName = prefs[Keys.MANAGER_NAME] ?: ""
+                managerName = prefs[Keys.MANAGER_NAME] ?: "",
+                sapEmployeeCode = prefs[Keys.SAP_EMPLOYEE_CODE] ?: "",
+                mobile = prefs[Keys.MOBILE] ?: ""
             )
         }
     }
@@ -84,6 +90,8 @@ class SessionManager(private val context: Context) {
             prefs[Keys.TERRITORY_NAME] = user.territoryName ?: ""
             prefs[Keys.AREA_NAME] = user.areaName ?: ""
             prefs[Keys.MANAGER_NAME] = user.managerName ?: ""
+            prefs[Keys.SAP_EMPLOYEE_CODE] = user.sapEmployeeCode ?: ""
+            prefs[Keys.MOBILE] = user.mobile ?: ""
         }
     }
 
