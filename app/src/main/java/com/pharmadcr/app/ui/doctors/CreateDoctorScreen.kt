@@ -133,6 +133,7 @@ fun CreateDoctorScreen(
     var activePicker by remember { mutableStateOf<ActivePicker?>(null) }
     var showExistingChambersDialog by remember { mutableStateOf(false) }
     var activeCameraTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    val scrollState = rememberScrollState()
 
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -187,63 +188,42 @@ fun CreateDoctorScreen(
         }
     }
 
-    if (activeCameraTarget != null) {
-        val isNameplate = activeCameraTarget == "NAMEPLATE"
-        InAppCameraScreen(
-            title = if (isNameplate) "Capture Nameplate" else "Capture Visiting Card / RX Pad",
-            hintText = if (isNameplate) {
-                "Capture a clear photo of the doctor's chamber nameplate"
-            } else {
-                "Capture visiting card or prescription pad (optional)"
-            },
-            onPhotoCaptured = { path ->
-                if (isNameplate) {
-                    viewModel.onNameplatePhotoCaptured(path)
-                } else {
-                    viewModel.onVisitingCardPhotoCaptured(path)
-                }
-                activeCameraTarget = null
-            },
-            onCloseClick = { activeCameraTarget = null }
-        )
-        return
-    }
-
-    BackHandler(enabled = !uiState.isSubmitting) {
+    BackHandler(enabled = !uiState.isSubmitting && activeCameraTarget == null) {
         onBackClick()
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "Create a Doctor",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                },
-                navigationIcon = {
-                    IconButton(
-                        onClick = onBackClick,
-                        enabled = !uiState.isSubmitting
-                    ) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = "Create a Doctor",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    navigationIcon = {
+                        IconButton(
+                            onClick = onBackClick,
+                            enabled = !uiState.isSubmitting
+                        ) {
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+                        }
                     }
-                }
-            )
-        }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .imePadding()
-                .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
+                )
+            }
+        ) { innerPadding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .imePadding()
+                    .navigationBarsPadding()
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
             if (uiState.isLoadingReference) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
@@ -1042,6 +1022,29 @@ fun CreateDoctorScreen(
             },
             onDismiss = { showExistingChambersDialog = false }
         )
+    }
+
+    // Render camera as a full-screen overlay so the underlying form stays mounted and preserves scroll position.
+    if (activeCameraTarget != null) {
+        val isNameplate = activeCameraTarget == "NAMEPLATE"
+        InAppCameraScreen(
+            title = if (isNameplate) "Capture Nameplate" else "Capture Visiting Card / RX Pad",
+            hintText = if (isNameplate) {
+                "Capture a clear photo of the doctor's chamber nameplate"
+            } else {
+                "Capture visiting card or prescription pad (optional)"
+            },
+            onPhotoCaptured = { path ->
+                if (isNameplate) {
+                    viewModel.onNameplatePhotoCaptured(path)
+                } else {
+                    viewModel.onVisitingCardPhotoCaptured(path)
+                }
+                activeCameraTarget = null
+            },
+            onCloseClick = { activeCameraTarget = null }
+        )
+    }
     }
 }
 
