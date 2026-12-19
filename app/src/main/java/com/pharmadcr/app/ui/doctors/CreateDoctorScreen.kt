@@ -111,8 +111,6 @@ import kotlin.math.roundToInt
 private sealed interface ActivePicker {
     data object DobPicker : ActivePicker
     data object MarriagePicker : ActivePicker
-    data object Gender : ActivePicker
-    data object Religion : ActivePicker
     data object MorningInstitute : ActivePicker
     data object Degree : ActivePicker
     data object Specialty : ActivePicker
@@ -365,19 +363,21 @@ fun CreateDoctorScreen(
                     onClear = viewModel::clearMarriageDate
                 )
 
-                CompactSelectorBox(
+                CompactDropdownSelectorBox(
                     label = "Gender *",
-                    value = uiState.gender,
+                    selectedValue = uiState.gender,
+                    options = CreateDoctorDefaults.GENDERS,
                     enabled = !uiState.isPersonalLocked,
-                    onClick = { activePicker = ActivePicker.Gender },
+                    onOptionSelected = viewModel::onGenderSelected,
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                CompactSelectorBox(
+                CompactDropdownSelectorBox(
                     label = "Religion *",
-                    value = uiState.religion,
+                    selectedValue = uiState.religion,
+                    options = CreateDoctorDefaults.RELIGIONS,
                     enabled = !uiState.isPersonalLocked,
-                    onClick = { activePicker = ActivePicker.Religion },
+                    onOptionSelected = viewModel::onReligionSelected,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -736,22 +736,6 @@ fun CreateDoctorScreen(
                 activePicker = null
             },
             onDismiss = { activePicker = null }
-        )
-
-        ActivePicker.Gender -> SearchableSingleSelectDialog(
-            title = "Select Gender",
-            items = CreateDoctorDefaults.GENDERS,
-            selectedItem = uiState.gender,
-            onItemSelected = viewModel::onGenderSelected,
-            onDismissRequest = { activePicker = null }
-        )
-
-        ActivePicker.Religion -> SearchableSingleSelectDialog(
-            title = "Select Religion",
-            items = CreateDoctorDefaults.RELIGIONS,
-            selectedItem = uiState.religion,
-            onItemSelected = viewModel::onReligionSelected,
-            onDismissRequest = { activePicker = null }
         )
 
         ActivePicker.MorningInstitute -> SearchableSingleSelectDialog(
@@ -1277,14 +1261,18 @@ private fun CompactDateRow(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CompactSelectorBox(
+private fun CompactDropdownSelectorBox(
     label: String,
-    value: String,
-    onClick: () -> Unit,
+    selectedValue: String,
+    options: List<String>,
+    onOptionSelected: (String) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true
 ) {
+    var expanded by remember { mutableStateOf(false) }
+
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -1294,39 +1282,70 @@ private fun CompactSelectorBox(
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.primary
         )
-        Surface(
-            shape = RoundedCornerShape(4.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(46.dp)
-                .clickable(enabled = enabled, onClick = onClick)
+        ExposedDropdownMenuBox(
+            expanded = expanded,
+            onExpandedChange = { if (enabled) expanded = !expanded },
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Row(
+            Surface(
+                shape = RoundedCornerShape(4.dp),
+                color = if (enabled) {
+                    MaterialTheme.colorScheme.surface
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                },
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = enabled)
+                    .fillMaxWidth()
+                    .height(46.dp)
             ) {
-                Text(
-                    text = value.ifBlank { "Select" },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (value.isBlank()) {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Icon(
-                    imageVector = Icons.Outlined.ArrowDropDown,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = selectedValue.ifBlank { "Select" },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (selectedValue.isBlank()) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
+                }
+            }
+
+            ExposedDropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false }
+            ) {
+                options.forEach { option ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = option,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (option == selectedValue) {
+                                    FontWeight.SemiBold
+                                } else {
+                                    FontWeight.Normal
+                                }
+                            )
+                        },
+                        onClick = {
+                            onOptionSelected(option)
+                            expanded = false
+                        }
+                    )
+                }
             }
         }
     }
