@@ -88,6 +88,11 @@ interface PharmaDcrApi {
         @Body request: com.pharmadcr.app.data.remote.dto.DoctorApprovalRequest
     ): Response<com.pharmadcr.app.data.remote.dto.BasicApiResponse>
 
+    @POST("/api/v1/doctors/chambers/verify")
+    suspend fun verifyChamberRequest(
+        @Body request: com.pharmadcr.app.data.remote.dto.ChamberApprovalRequest
+    ): Response<com.pharmadcr.app.data.remote.dto.BasicApiResponse>
+
     @POST("/api/v1/manager/call-plans")
     suspend fun assignTourPlan(
         @Body request: com.pharmadcr.app.data.remote.dto.AssignTourPlanRequest

@@ -232,7 +232,19 @@ data class DoctorChamberDto(
     @SerializedName(value = "gps_lat", alternate = ["chamber_lat", "latitude", "GPS_LAT"])
     val gpsLat: Double? = null,
     @SerializedName(value = "gps_lng", alternate = ["chamber_lng", "longitude", "GPS_LNG"])
-    val gpsLng: Double? = null
+    val gpsLng: Double? = null,
+    @SerializedName(value = "gps_location_name", alternate = ["location_name", "GPS_LOCATION_NAME"])
+    val gpsLocationName: String? = null,
+    @SerializedName(value = "gps_accuracy", alternate = ["gps_accuracy_meters", "accuracy", "GPS_ACCURACY"])
+    val gpsAccuracy: Double? = null,
+    @SerializedName(value = "gps_timestamp", alternate = ["GPS_TIMESTAMP"])
+    val gpsTimestamp: String? = null,
+    @SerializedName(value = "notes", alternate = ["remarks", "NOTES", "REMARKS"])
+    val notes: String? = null,
+    @SerializedName(value = "nameplate_photo_url", alternate = ["nameplate_image_url", "NAMEPLATE_IMAGE_URL", "NAMEPLATE_PHOTO_URL"])
+    val nameplatePhotoUrl: String? = null,
+    @SerializedName(value = "visiting_card_photo_url", alternate = ["visiting_card_url", "VISITING_CARD_PHOTO_URL"])
+    val visitingCardPhotoUrl: String? = null
 )
 
 // --- MPO Calls Response (/api/v1/mpo/visits) ---

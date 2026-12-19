@@ -79,7 +79,11 @@ fun AppNavigation(
 
         is SessionState.Authenticated -> {
             val homeViewModel: HomeViewModel = viewModel(
-                factory = HomeViewModel.Factory(api = app.api)
+                key = "home_${state.session.mpoId}_${state.session.role}",
+                factory = HomeViewModel.Factory(
+                    api = app.api,
+                    userRole = state.session.role
+                )
             )
 
             MainShellScreen(

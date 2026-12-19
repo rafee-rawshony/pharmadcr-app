@@ -1,6 +1,7 @@
 package com.pharmadcr.app.ui.main
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.FactCheck
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
@@ -81,6 +84,8 @@ import com.pharmadcr.app.ui.auth.AuthUiState
 import com.pharmadcr.app.ui.components.ZoomableImageDialog
 import com.pharmadcr.app.ui.doctors.CreateDoctorScreen
 import com.pharmadcr.app.ui.doctors.CreateDoctorViewModel
+import com.pharmadcr.app.ui.manager.ApprovalsScreen
+import com.pharmadcr.app.ui.manager.ApprovalsViewModel
 import com.pharmadcr.app.ui.visits.CallDoctorScreen
 import com.pharmadcr.app.ui.visits.CallDoctorViewModel
 import kotlinx.coroutines.launch
@@ -109,8 +114,10 @@ fun MainShellScreen(
     var currentTab by rememberSaveable { mutableStateOf(MainTab.HOME) }
     var showCreateDoctor by rememberSaveable { mutableStateOf(false) }
     var showCallDoctor by rememberSaveable { mutableStateOf(false) }
+    var showApprovals by rememberSaveable { mutableStateOf(false) }
     var createFlowSeed by rememberSaveable { mutableIntStateOf(0) }
     var callFlowSeed by rememberSaveable { mutableIntStateOf(0) }
+    var approvalsFlowSeed by rememberSaveable { mutableIntStateOf(0) }
 
     var showChangePasswordDialog by rememberSaveable { mutableStateOf(false) }
     var previewPrescriptionUrl by remember { mutableStateOf<String?>(null) }
@@ -154,6 +161,28 @@ fun MainShellScreen(
                 showCallDoctor = false
                 homeViewModel.loadTodayCalls()
                 scope.launch { snackbarHostState.showSnackbar(message) }
+            }
+        )
+        return
+    }
+
+    // Role guard: only MANAGER and ADMIN roles can open the full-screen Pending Approvals flow.
+    if (showApprovals && ApprovalsViewModel.isApproverRole(session.role)) {
+        val approvalsViewModel: ApprovalsViewModel = viewModel(
+            key = "approvals_$approvalsFlowSeed",
+            factory = ApprovalsViewModel.Factory(
+                api = api,
+                userRole = session.role
+            )
+        )
+        ApprovalsScreen(
+            viewModel = approvalsViewModel,
+            onBackClick = {
+                showApprovals = false
+                homeViewModel.refreshPendingApprovalsCount()
+            },
+            onApprovalsChanged = {
+                homeViewModel.refreshPendingApprovalsCount()
             }
         )
         return
@@ -213,6 +242,10 @@ fun MainShellScreen(
                         callFlowSeed += 1
                         showCallDoctor = true
                     },
+                    onOpenApprovalsClick = {
+                        approvalsFlowSeed += 1
+                        showApprovals = true
+                    },
                     onRetryCalls = { homeViewModel.loadTodayCalls() },
                     onPreviewPhoto = { url -> previewPrescriptionUrl = url }
                 )
@@ -264,6 +297,7 @@ private fun HomeTabContent(
     homeUiState: HomeUiState,
     onCreateDoctorClick: () -> Unit,
     onCallDoctorClick: () -> Unit,
+    onOpenApprovalsClick: () -> Unit,
     onRetryCalls: () -> Unit,
     onPreviewPhoto: (String) -> Unit
 ) {
@@ -357,6 +391,91 @@ private fun HomeTabContent(
                 Icon(Icons.Outlined.MedicalServices, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text("Call a Doctor", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+
+        // Role-gated dashboard entry: strictly visible to MANAGER and ADMIN, hidden for MPO.
+        if (ApprovalsViewModel.isApproverRole(session.role)) {
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onOpenApprovalsClick)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.FactCheck,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Pending Approvals",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Review doctor & chamber proposals",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = if (homeUiState.pendingApprovalsCount > 0) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            }
+                        ) {
+                            Text(
+                                text = "${homeUiState.pendingApprovalsCount}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (homeUiState.pendingApprovalsCount > 0) {
+                                    MaterialTheme.colorScheme.onError
+                                } else {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                },
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                            contentDescription = "Open Pending Approvals",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
             }
         }
 
