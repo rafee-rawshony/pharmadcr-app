@@ -16,6 +16,8 @@ import com.pharmadcr.app.data.remote.dto.ReferenceProductDto
 import com.pharmadcr.app.data.remote.dto.TerritoryReferenceDto
 import com.pharmadcr.app.util.ImageCompressor
 import com.pharmadcr.app.util.LocationHelper
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -135,11 +137,13 @@ data class CreateDoctorUiState(
         get() {
             val nameValid = fullName.removePrefix("DR. ").trim().isNotEmpty()
             val phoneValid = CreateDoctorViewModel.PHONE_REGEX.matches(phoneNumber)
-            val bmdcValid = if (isQualified) {
-                CreateDoctorViewModel.BMDC_REGEX.matches(bmdcCode)
-            } else {
-                bmdcCode.isEmpty() || CreateDoctorViewModel.BMDC_REGEX.matches(bmdcCode)
-            }
+            // BMDC Code is optional for all doctors; validate format only when non-empty.
+            val bmdcValid = bmdcCode.isEmpty() || CreateDoctorViewModel.BMDC_REGEX.matches(bmdcCode)
+            val personalRequiredValid = nameValid &&
+                phoneValid &&
+                bmdcValid &&
+                gender.isNotBlank() &&
+                religion.isNotBlank()
             val qualificationValid = degree.isNotBlank() &&
                 designation.isNotBlank() &&
                 (!isQualified || specialty.isNotBlank())
@@ -156,9 +160,7 @@ data class CreateDoctorUiState(
             return !isSubmitting &&
                 duplicateChecked &&
                 isGpsAcceptable &&
-                nameValid &&
-                phoneValid &&
-                bmdcValid &&
+                personalRequiredValid &&
                 qualificationValid &&
                 chamberValid &&
                 !nameplatePhotoPath.isNullOrBlank()
@@ -179,6 +181,7 @@ class CreateDoctorViewModel(
     private val gson = Gson()
     private val _uiState = MutableStateFlow(CreateDoctorUiState())
     val uiState: StateFlow<CreateDoctorUiState> = _uiState.asStateFlow()
+    private var liveSearchJob: Job? = null
 
     init {
         loadMasterReference()
@@ -277,7 +280,7 @@ class CreateDoctorViewModel(
         // Enforce 11-digit BD mobile format (^01[0-9]{9}$) for reliable doctor contact records.
         val digits = input.filter { it.isDigit() }.take(11)
         val error = if (digits.isNotEmpty() && !PHONE_REGEX.matches(digits)) {
-            "Enter a valid 11-digit mobile number starting with 01"
+            "Invalid phone number (must start with 01 and be 11 digits)"
         } else {
             null
         }
@@ -300,6 +303,11 @@ class CreateDoctorViewModel(
         _uiState.update { it.copy(dobDay = cleanDay, dobMonth = month) }
     }
 
+    fun clearDob() {
+        if (_uiState.value.isPersonalLocked) return
+        _uiState.update { it.copy(dobDay = "", dobMonth = "") }
+    }
+
     fun onMarriageDateChange(day: String, month: String) {
         if (_uiState.value.isPersonalLocked) return
         val cleanDay = day.filter { it.isDigit() }.take(2).let { raw ->
@@ -307,6 +315,11 @@ class CreateDoctorViewModel(
             if (num != null && num > 31) "31" else raw
         }
         _uiState.update { it.copy(marriageDay = cleanDay, marriageMonth = month) }
+    }
+
+    fun clearMarriageDate() {
+        if (_uiState.value.isPersonalLocked) return
+        _uiState.update { it.copy(marriageDay = "", marriageMonth = "") }
     }
 
     fun onGenderSelected(gender: String) {
@@ -504,22 +517,18 @@ class CreateDoctorViewModel(
                 duplicateSearchError = null
             )
         }
-        if (initialQuery.isNotBlank()) {
-            searchLiveDoctors(initialQuery)
-        }
+        searchLiveDoctors(initialQuery, immediate = true)
     }
 
-    fun searchLiveDoctors(query: String) {
+    fun searchLiveDoctors(query: String, immediate: Boolean = false) {
         _uiState.update { it.copy(liveSearchQuery = query) }
-        if (query.trim().length < 2) {
-            _uiState.update { it.copy(duplicateResults = emptyList(), duplicateSearchError = null) }
-            return
-        }
-        viewModelScope.launch {
+        liveSearchJob?.cancel()
+        liveSearchJob = viewModelScope.launch {
+            if (!immediate) delay(250L)
             _uiState.update { it.copy(isCheckingDuplicate = true, duplicateSearchError = null) }
             try {
                 val response = api.searchDoctors(
-                    q = query.trim(),
+                    q = query.trim().takeIf { it.isNotEmpty() },
                     phone = null,
                     bmdc = null,
                     approvedOnly = null

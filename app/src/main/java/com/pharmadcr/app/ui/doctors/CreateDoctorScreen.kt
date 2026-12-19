@@ -6,13 +6,18 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,13 +31,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
+import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDropDown
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.GpsFixed
@@ -45,7 +53,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -54,6 +66,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -73,12 +86,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import com.pharmadcr.app.data.remote.dto.DoctorChamberDto
 import com.pharmadcr.app.data.remote.dto.DoctorSearchItemDto
@@ -90,8 +109,8 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 private sealed interface ActivePicker {
-    data object DobMonth : ActivePicker
-    data object MarriageMonth : ActivePicker
+    data object DobPicker : ActivePicker
+    data object MarriagePicker : ActivePicker
     data object Gender : ActivePicker
     data object Religion : ActivePicker
     data object MorningInstitute : ActivePicker
@@ -259,109 +278,106 @@ fun CreateDoctorScreen(
                 }
             }
 
-            // 1. Doctor Personal Information
-            SectionCard(
-                title = "Doctor Personal Information",
-                trailing = {
+            // 1. Doctor Personal Information (Compact Reference Layout)
+            CompactSectionContainer(title = "Doctor Personal Information") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = if (uiState.isPersonalLocked) {
+                        Arrangement.SpaceBetween
+                    } else {
+                        Arrangement.End
+                    },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     if (uiState.isPersonalLocked) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(
+                            onClick = viewModel::unlockExistingDoctor,
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                            modifier = Modifier.height(32.dp)
+                        ) {
                             Icon(
                                 imageVector = Icons.Outlined.Lock,
                                 contentDescription = "Locked",
-                                modifier = Modifier.size(16.dp),
-                                tint = MaterialTheme.colorScheme.primary
+                                modifier = Modifier.size(14.dp)
                             )
-                            TextButton(onClick = viewModel::unlockExistingDoctor) {
-                                Text("Unlock")
-                            }
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Unlock", style = MaterialTheme.typography.labelMedium)
                         }
                     }
+                    IconButton(
+                        onClick = viewModel::openLiveSearchDialog,
+                        enabled = !uiState.isSubmitting,
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Search,
+                            contentDescription = "Search existing doctors",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
-            ) {
-                OutlinedTextField(
+
+                CompactOutlinedTextField(
                     value = uiState.fullName,
                     onValueChange = viewModel::onFullNameChange,
-                    label = { Text("Doctor Name *") },
+                    label = "Name of the Doctor *",
                     readOnly = uiState.isPersonalLocked,
-                    singleLine = true,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
-                    trailingIcon = {
-                        IconButton(
-                            onClick = viewModel::openLiveSearchDialog,
-                            enabled = !uiState.isSubmitting
-                        ) {
-                            Icon(Icons.Outlined.Search, contentDescription = "Search existing doctors")
-                        }
-                    },
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                OutlinedTextField(
+                CompactOutlinedTextField(
                     value = uiState.bmdcCode,
                     onValueChange = viewModel::onBmdcCodeChange,
-                    label = {
-                        Text(if (uiState.isQualified) "BMDC Code *" else "BMDC Code (Optional)")
-                    },
+                    label = "BMDC Code",
                     readOnly = uiState.isPersonalLocked,
-                    singleLine = true,
                     isError = uiState.bmdcError != null,
-                    supportingText = uiState.bmdcError?.let { msg -> { Text(msg) } },
+                    errorMessage = uiState.bmdcError,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                OutlinedTextField(
+                CompactOutlinedTextField(
                     value = uiState.phoneNumber,
                     onValueChange = viewModel::onPhoneNumberChange,
-                    label = { Text("Phone Number *") },
+                    label = "Phone Number *",
                     readOnly = uiState.isPersonalLocked,
-                    singleLine = true,
                     isError = uiState.phoneError != null,
-                    supportingText = uiState.phoneError?.let { msg -> { Text(msg) } },
+                    errorMessage = uiState.phoneError,
+                    showErrorIcon = uiState.phoneError != null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                DayMonthPickerRow(
-                    label = "Date of Birth (Optional)",
-                    day = uiState.dobDay,
-                    month = uiState.dobMonth,
+                CompactDateRow(
+                    label = "Birth Date",
+                    selectedValue = uiState.dobDayMonth,
                     enabled = !uiState.isPersonalLocked,
-                    onDayChange = { newDay -> viewModel.onDobChange(newDay, uiState.dobMonth) },
-                    onMonthClick = { activePicker = ActivePicker.DobMonth }
+                    onOpenPicker = { activePicker = ActivePicker.DobPicker },
+                    onClear = viewModel::clearDob
                 )
 
-                DayMonthPickerRow(
-                    label = "Marriage Date (Optional)",
-                    day = uiState.marriageDay,
-                    month = uiState.marriageMonth,
+                CompactDateRow(
+                    label = "Marriage Date",
+                    selectedValue = uiState.marriageDayMonth,
                     enabled = !uiState.isPersonalLocked,
-                    onDayChange = { newDay -> viewModel.onMarriageDateChange(newDay, uiState.marriageMonth) },
-                    onMonthClick = { activePicker = ActivePicker.MarriageMonth }
+                    onOpenPicker = { activePicker = ActivePicker.MarriagePicker },
+                    onClear = viewModel::clearMarriageDate
                 )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    PickerTextField(
-                        label = "Gender (Optional)",
-                        value = uiState.gender,
-                        enabled = !uiState.isPersonalLocked,
-                        onClick = { activePicker = ActivePicker.Gender },
-                        modifier = Modifier.weight(1f)
-                    )
-                    PickerTextField(
-                        label = "Religion (Optional)",
-                        value = uiState.religion,
-                        enabled = !uiState.isPersonalLocked,
-                        onClick = { activePicker = ActivePicker.Religion },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                PickerTextField(
-                    label = "Morning Institute (Optional)",
-                    value = uiState.morningInstitute,
+                CompactSelectorBox(
+                    label = "Gender *",
+                    value = uiState.gender,
                     enabled = !uiState.isPersonalLocked,
-                    onClick = { activePicker = ActivePicker.MorningInstitute },
+                    onClick = { activePicker = ActivePicker.Gender },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                CompactSelectorBox(
+                    label = "Religion *",
+                    value = uiState.religion,
+                    enabled = !uiState.isPersonalLocked,
+                    onClick = { activePicker = ActivePicker.Religion },
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -700,20 +716,26 @@ fun CreateDoctorScreen(
 
     // --- Reusable Searchable Picker Dialogs ---
     when (val picker = activePicker) {
-        ActivePicker.DobMonth -> SearchableSingleSelectDialog(
-            title = "Select Birth Month",
-            items = CreateDoctorDefaults.MONTHS,
-            selectedItem = uiState.dobMonth,
-            onItemSelected = { viewModel.onDobChange(uiState.dobDay, it) },
-            onDismissRequest = { activePicker = null }
+        ActivePicker.DobPicker -> DayMonthPickerDialog(
+            title = "Select Birth Date",
+            initialDay = uiState.dobDay,
+            initialMonth = uiState.dobMonth,
+            onConfirm = { day, month ->
+                viewModel.onDobChange(day, month)
+                activePicker = null
+            },
+            onDismiss = { activePicker = null }
         )
 
-        ActivePicker.MarriageMonth -> SearchableSingleSelectDialog(
-            title = "Select Marriage Month",
-            items = CreateDoctorDefaults.MONTHS,
-            selectedItem = uiState.marriageMonth,
-            onItemSelected = { viewModel.onMarriageDateChange(uiState.marriageDay, it) },
-            onDismissRequest = { activePicker = null }
+        ActivePicker.MarriagePicker -> DayMonthPickerDialog(
+            title = "Select Marriage Date",
+            initialDay = uiState.marriageDay,
+            initialMonth = uiState.marriageMonth,
+            onConfirm = { day, month ->
+                viewModel.onMarriageDateChange(day, month)
+                activePicker = null
+            },
+            onDismiss = { activePicker = null }
         )
 
         ActivePicker.Gender -> SearchableSingleSelectDialog(
@@ -945,43 +967,6 @@ private fun PickerTextField(
 }
 
 @Composable
-private fun DayMonthPickerRow(
-    label: String,
-    day: String,
-    month: String,
-    enabled: Boolean,
-    onDayChange: (String) -> Unit,
-    onMonthClick: () -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedTextField(
-                value = day,
-                onValueChange = onDayChange,
-                label = { Text("Day") },
-                enabled = enabled,
-                readOnly = !enabled,
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.weight(1f)
-            )
-            PickerTextField(
-                label = "Month",
-                value = month,
-                enabled = enabled,
-                onClick = onMonthClick,
-                modifier = Modifier.weight(2f)
-            )
-        }
-    }
-}
-
-@Composable
 private fun GpsStatusCard(
     locationName: String,
     lat: Double?,
@@ -1084,6 +1069,379 @@ private fun GpsStatusCard(
 }
 
 @Composable
+private fun CompactSectionContainer(
+    title: String,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(6.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(38.dp)
+                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outline)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                content = content
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CompactOutlinedTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    readOnly: Boolean = false,
+    isError: Boolean = false,
+    errorMessage: String? = null,
+    showErrorIcon: Boolean = false,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val colors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = MaterialTheme.colorScheme.primary,
+        unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+        errorBorderColor = MaterialTheme.colorScheme.error,
+        focusedLabelColor = MaterialTheme.colorScheme.primary,
+        unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        errorLabelColor = MaterialTheme.colorScheme.error
+    )
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            readOnly = readOnly,
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                color = MaterialTheme.colorScheme.onSurface
+            ),
+            keyboardOptions = keyboardOptions,
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            interactionSource = interactionSource,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp),
+            decorationBox = { innerTextField ->
+                OutlinedTextFieldDefaults.DecorationBox(
+                    value = value,
+                    innerTextField = innerTextField,
+                    enabled = true,
+                    singleLine = true,
+                    visualTransformation = VisualTransformation.None,
+                    interactionSource = interactionSource,
+                    isError = isError,
+                    label = {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    trailingIcon = if (showErrorIcon && isError) {
+                        {
+                            Icon(
+                                imageVector = Icons.Filled.Error,
+                                contentDescription = "Invalid input",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    colors = colors,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    container = {
+                        OutlinedTextFieldDefaults.Container(
+                            enabled = true,
+                            isError = isError,
+                            interactionSource = interactionSource,
+                            colors = colors,
+                            shape = RoundedCornerShape(4.dp)
+                        )
+                    }
+                )
+            }
+        )
+        if (!errorMessage.isNullOrBlank()) {
+            Text(
+                text = errorMessage,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.padding(start = 6.dp, top = 2.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun CompactDateRow(
+    label: String,
+    selectedValue: String,
+    enabled: Boolean,
+    onOpenPicker: () -> Unit,
+    onClear: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 36.dp)
+            .clickable(enabled = enabled, onClick = onOpenPicker),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+            if (selectedValue.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(4.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(
+                            start = 8.dp,
+                            end = if (enabled) 2.dp else 8.dp,
+                            top = 2.dp,
+                            bottom = 2.dp
+                        ),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = selectedValue,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        if (enabled) {
+                            IconButton(
+                                onClick = onClear,
+                                modifier = Modifier.size(20.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "Clear $label",
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        IconButton(
+            onClick = onOpenPicker,
+            enabled = enabled,
+            modifier = Modifier.size(34.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.CalendarMonth,
+                contentDescription = "Pick $label",
+                tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun CompactSelectorBox(
+    label: String,
+    value: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary
+        )
+        Surface(
+            shape = RoundedCornerShape(4.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(46.dp)
+                .clickable(enabled = enabled, onClick = onClick)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = value.ifBlank { "Select" },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (value.isBlank()) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    imageVector = Icons.Outlined.ArrowDropDown,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DayMonthPickerDialog(
+    title: String,
+    initialDay: String,
+    initialMonth: String,
+    onConfirm: (day: String, month: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var selectedDay by remember(initialDay) { mutableStateOf(initialDay.ifBlank { "1" }) }
+    var selectedMonth by remember(initialMonth) {
+        mutableStateOf(initialMonth.ifBlank { CreateDoctorDefaults.MONTHS.first() })
+    }
+    var dayExpanded by remember { mutableStateOf(false) }
+    var monthExpanded by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+        },
+        text = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ExposedDropdownMenuBox(
+                    expanded = dayExpanded,
+                    onExpandedChange = { dayExpanded = !dayExpanded },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    OutlinedTextField(
+                        value = selectedDay,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Day") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(dayExpanded) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                            .fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(
+                        expanded = dayExpanded,
+                        onDismissRequest = { dayExpanded = false }
+                    ) {
+                        (1..31).forEach { d ->
+                            val dayStr = d.toString()
+                            DropdownMenuItem(
+                                text = { Text(dayStr) },
+                                onClick = {
+                                    selectedDay = dayStr
+                                    dayExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+
+                ExposedDropdownMenuBox(
+                    expanded = monthExpanded,
+                    onExpandedChange = { monthExpanded = !monthExpanded },
+                    modifier = Modifier.weight(2f)
+                ) {
+                    OutlinedTextField(
+                        value = selectedMonth,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Month") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(monthExpanded) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                            .fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(
+                        expanded = monthExpanded,
+                        onDismissRequest = { monthExpanded = false }
+                    ) {
+                        CreateDoctorDefaults.MONTHS.forEach { month ->
+                            DropdownMenuItem(
+                                text = { Text(month) },
+                                onClick = {
+                                    selectedMonth = month
+                                    monthExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onConfirm(selectedDay, selectedMonth) }) {
+                Text("Set")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@Composable
 private fun DuplicateDoctorResultsDialog(
     isLiveSearch: Boolean,
     searchQuery: String,
@@ -1096,155 +1454,234 @@ private fun DuplicateDoctorResultsDialog(
 ) {
     var selectedDoctor by remember(results) { mutableStateOf<DoctorSearchItemDto?>(null) }
 
-    AlertDialog(
+    Dialog(
         onDismissRequest = onClose,
-        title = {
-            Text(
-                text = if (isLiveSearch) "Search Existing Doctors" else "Duplicate Check Results",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-        },
-        text = {
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .fillMaxHeight(0.80f),
+            shape = RoundedCornerShape(8.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 2.dp
+        ) {
             Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 12.dp, vertical = 12.dp)
             ) {
                 if (isLiveSearch) {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = onSearchQueryChange,
-                        singleLine = true,
-                        placeholder = { Text("Type doctor name, phone, or BMDC...") },
-                        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                        trailingIcon = {
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Search,
+                                contentDescription = "Search",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier.weight(1f),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                if (searchQuery.isEmpty()) {
+                                    Text(
+                                        text = "Search here...",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                BasicTextField(
+                                    value = searchQuery,
+                                    onValueChange = onSearchQueryChange,
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    ),
+                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                             if (searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { onSearchQueryChange("") }) {
-                                    Icon(Icons.Outlined.Close, contentDescription = "Clear")
+                                IconButton(
+                                    onClick = { onSearchQueryChange("") },
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Close,
+                                        contentDescription = "Clear",
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                 }
                             }
-                        },
+                        }
+                    }
+                } else {
+                    Text(
+                        text = "Duplicate Check Results",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
 
-                when {
-                    isLoading -> {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 24.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator()
+                Text(
+                    text = "Count: ${results.size}",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp, bottom = 10.dp)
+                )
+
+                HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant
+                )
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                ) {
+                    when {
+                        isLoading -> {
+                            CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
                         }
-                    }
 
-                    !errorMessage.isNullOrBlank() -> {
-                        Text(
-                            text = errorMessage,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
+                        !errorMessage.isNullOrBlank() -> {
+                            Text(
+                                text = errorMessage,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .padding(16.dp)
+                            )
+                        }
 
-                    results.isEmpty() -> {
-                        Text(
-                            text = if (isLiveSearch) {
-                                "No matching doctors found. Tap Close to continue creating a new doctor."
-                            } else {
-                                "No duplicates found. Tap Close to unlock Chamber Information and create a new doctor."
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                        results.isEmpty() -> {
+                            Text(
+                                text = if (isLiveSearch) {
+                                    "No matching doctors found."
+                                } else {
+                                    "No duplicates found. Tap Close to unlock Chamber Information and create a new doctor."
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .padding(16.dp)
+                            )
+                        }
 
-                    else -> {
-                        Text(
-                            text = "Select a doctor and tap Done to add a new chamber, or tap Close to continue as new:",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        LazyColumn(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 300.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            items(results, key = { it.doctorId }) { doctor ->
-                                val isSelected = selectedDoctor?.doctorId == doctor.doctorId
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = if (isSelected) {
-                                        MaterialTheme.colorScheme.primaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceContainerLow
-                                    },
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (isSelected) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.outlineVariant
-                                        }
-                                    ),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { selectedDoctor = doctor }
-                                ) {
+                        else -> {
+                            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                                items(results, key = { it.doctorId }) { doctor ->
+                                    val isSelected = !isLiveSearch && selectedDoctor?.doctorId == doctor.doctorId
+                                    val qualPart = listOfNotNull(
+                                        doctor.degree?.takeIf { it.isNotBlank() },
+                                        doctor.specialty?.takeIf { it.isNotBlank() }
+                                    ).joinToString(" / ")
+                                    val contactOrBmdc = doctor.phone?.takeIf { it.isNotBlank() }
+                                        ?: doctor.bmdcRegNo?.takeIf { it.isNotBlank() }?.let { "BMDC: $it" }
+                                    val subtitle = listOfNotNull(
+                                        qualPart.takeIf { it.isNotBlank() },
+                                        contactOrBmdc
+                                    ).joinToString(" • ")
+
                                     Column(
-                                        modifier = Modifier.padding(12.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(
+                                                if (isSelected) {
+                                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                                                } else {
+                                                    MaterialTheme.colorScheme.surface
+                                                }
+                                            )
+                                            .clickable {
+                                                if (isLiveSearch) {
+                                                    onDone(doctor)
+                                                } else {
+                                                    selectedDoctor = doctor
+                                                }
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 10.dp),
                                         verticalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
                                         Text(
-                                            text = doctor.fullName ?: "Unnamed Doctor",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold
+                                            text = doctor.fullName ?: "DR.",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
-                                        val meta = listOfNotNull(
-                                            doctor.degree?.takeIf { it.isNotBlank() },
-                                            doctor.specialty?.takeIf { it.isNotBlank() },
-                                            doctor.bmdcRegNo?.takeIf { it.isNotBlank() }?.let { "BMDC: $it" }
-                                        ).joinToString(" • ")
-                                        if (meta.isNotBlank()) {
+                                        if (subtitle.isNotBlank()) {
                                             Text(
-                                                text = meta,
+                                                text = subtitle,
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                fontStyle = FontStyle.Italic,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
-                                        val contact = listOfNotNull(
-                                            doctor.phone?.takeIf { it.isNotBlank() },
-                                            "${doctor.chambers?.size ?: 0} chamber(s)"
-                                        ).joinToString(" • ")
-                                        Text(
-                                            text = contact,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
                                     }
+                                    HorizontalDivider(
+                                        thickness = 0.5.dp,
+                                        color = MaterialTheme.colorScheme.outlineVariant
+                                    )
                                 }
                             }
                         }
                     }
                 }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { selectedDoctor?.let(onDone) },
-                enabled = selectedDoctor != null
-            ) {
-                Text("Done")
-            }
-        },
-        dismissButton = {
-            OutlinedButton(onClick = onClose) {
-                Text("Close")
+
+                if (!isLiveSearch) {
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        OutlinedButton(onClick = onClose) {
+                            Text("Close")
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            onClick = { selectedDoctor?.let(onDone) },
+                            enabled = selectedDoctor != null
+                        ) {
+                            Text("Done")
+                        }
+                    }
+                }
             }
         }
-    )
+    }
 }
 
 @Composable
