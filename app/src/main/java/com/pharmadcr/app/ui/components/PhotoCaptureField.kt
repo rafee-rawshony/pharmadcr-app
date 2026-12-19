@@ -4,6 +4,7 @@ import android.graphics.BitmapFactory
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -11,11 +12,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +36,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -42,28 +49,69 @@ fun PhotoCaptureField(
     photoPath: String?,
     onCaptureClick: () -> Unit,
     onDeleteClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    fieldTitle: String? = null,
+    useCompactSolidButton: Boolean = false
 ) {
     val activePath = photoPath?.takeIf { it.isNotBlank() }
 
-    Column(modifier = modifier.fillMaxWidth()) {
-        OutlinedButton(
-            onClick = onCaptureClick,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(50.dp)
-        ) {
-            Icon(Icons.Outlined.CameraAlt, contentDescription = null)
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        if (!fieldTitle.isNullOrBlank()) {
             Text(
-                text = if (activePath == null) label else "Retake $label",
-                modifier = Modifier.padding(start = 8.dp)
+                text = fieldTitle,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary
             )
         }
 
-        if (activePath != null) {
-            Spacer(modifier = Modifier.height(8.dp))
+        if (useCompactSolidButton) {
+            Button(
+                onClick = onCaptureClick,
+                shape = RoundedCornerShape(4.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.PhotoCamera,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = if (activePath == null) label else "Retake Photo",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 10.dp)
+                )
+            }
+        } else {
+            OutlinedButton(
+                onClick = onCaptureClick,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+            ) {
+                Icon(Icons.Outlined.CameraAlt, contentDescription = null)
+                Text(
+                    text = if (activePath == null) label else "Retake $label",
+                    modifier = Modifier.padding(start = 8.dp)
+                )
+            }
+        }
 
-            // Decodes the temporary captured photo file for inline preview; tapping the capture button retakes and Delete clears it.
+        if (activePath != null) {
+            Spacer(modifier = Modifier.height(4.dp))
+
+            // CameraX captures to app-private cache; decode inline preview and delete temp file on Delete/retake.
             val fileStamp = File(activePath).let { "${it.lastModified()}_${it.length()}" }
             val bitmap by produceState<ImageBitmap?>(initialValue = null, activePath, fileStamp) {
                 value = withContext(Dispatchers.IO) {
@@ -75,21 +123,21 @@ fun PhotoCaptureField(
             }
 
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(if (useCompactSolidButton) 6.dp else 12.dp),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(200.dp)
+                    .height(if (useCompactSolidButton) 168.dp else 200.dp)
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     if (bitmap != null) {
                         Image(
                             bitmap = bitmap!!,
-                            contentDescription = "$label Preview",
+                            contentDescription = "${fieldTitle ?: label} Preview",
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(if (useCompactSolidButton) 6.dp else 12.dp))
                         )
                     } else {
                         Text(

@@ -122,6 +122,7 @@ data class CreateDoctorUiState(
     val gpsError: String? = null,
     val nameplatePhotoPath: String? = null,
     val visitingCardPhotoPath: String? = null,
+    val notes: String = "",
 
     val isSubmitting: Boolean = false,
     val submitError: String? = null,
@@ -133,6 +134,7 @@ data class CreateDoctorUiState(
     val marriageDayMonth: String
         get() = if (marriageDay.isNotBlank() && marriageMonth.isNotBlank()) "${marriageDay.trim()} $marriageMonth" else ""
 
+    // Gate submission on <= 50m GPS accuracy so coordinates reliably match the physical chamber.
     val isGpsAcceptable: Boolean
         get() = gpsLat != null && gpsLng != null && gpsAccuracy != null && gpsAccuracy <= 50f
 
@@ -199,8 +201,10 @@ data class CreateDoctorUiState(
                 visitingShift.isNotBlank() &&
                 visitingDays.isNotEmpty() &&
                 (patientsPerDay.toIntOrNull() != null)
+            val mandatoryBrands = targetBrands.take(3).map { it.trim().lowercase() }
             val targetBrandsValid = targetBrands.size >= 3 &&
-                targetBrands.take(3).all { it.isNotBlank() }
+                mandatoryBrands.all { it.isNotEmpty() } &&
+                mandatoryBrands.distinct().size == 3
 
             return !isSubmitting &&
                 duplicateChecked &&
@@ -990,6 +994,7 @@ class CreateDoctorViewModel(
 
     // --- Section 6: GPS, Photos & Submit ---
 
+    // Uses FusedLocationProviderClient + Geocoder via LocationHelper to fetch coordinates, place name, and timestamp; >50m accuracy blocks Submit.
     fun refreshGpsLocation() {
         viewModelScope.launch {
             _uiState.update { it.copy(isFetchingGps = true, gpsError = null) }
@@ -1030,6 +1035,7 @@ class CreateDoctorViewModel(
         }
     }
 
+    // CameraX writes captures to app-private cache; replace/delete immediately removes old temp files.
     fun onNameplatePhotoCaptured(newPath: String) {
         val oldPath = _uiState.value.nameplatePhotoPath
         if (oldPath != null && oldPath != newPath) {
@@ -1060,6 +1066,16 @@ class CreateDoctorViewModel(
             runCatching { File(oldPath).delete() }
         }
         _uiState.update { it.copy(visitingCardPhotoPath = null) }
+    }
+
+    fun clearCapturedPhotos() {
+        _uiState.value.nameplatePhotoPath?.let { path -> runCatching { File(path).delete() } }
+        _uiState.value.visitingCardPhotoPath?.let { path -> runCatching { File(path).delete() } }
+        _uiState.update { it.copy(nameplatePhotoPath = null, visitingCardPhotoPath = null) }
+    }
+
+    fun onNotesChange(value: String) {
+        _uiState.update { it.copy(notes = value) }
     }
 
     fun clearMessages() {
@@ -1191,6 +1207,7 @@ class CreateDoctorViewModel(
         if (state.existingDoctorId != null) map["existing_doctor_id"] = state.existingDoctorId.toString().asTextBody()
         if (state.chamberPhone.isNotBlank()) map["chamber_phone"] = state.chamberPhone.trim().asTextBody()
         if (state.workLocation.isNotBlank()) map["work_location"] = state.workLocation.trim().asTextBody()
+        if (state.notes.isNotBlank()) map["notes"] = state.notes.trim().asTextBody()
 
         return map
     }

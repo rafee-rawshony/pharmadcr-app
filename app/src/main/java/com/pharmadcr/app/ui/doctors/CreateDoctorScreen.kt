@@ -49,12 +49,10 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.GpsFixed
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
@@ -107,7 +105,6 @@ import com.pharmadcr.app.ui.components.PhotoCaptureField
 import com.pharmadcr.app.ui.components.SearchableMultiSelectDialog
 import com.pharmadcr.app.ui.components.SearchableSingleSelectDialog
 import java.util.Locale
-import kotlin.math.roundToInt
 
 private sealed interface ActivePicker {
     data object DobPicker : ActivePicker
@@ -781,32 +778,62 @@ fun CreateDoctorScreen(
                 }
             }
 
-            // 6. GPS, Photos & Submit
-            SectionCard(title = "GPS Verification & Photos") {
-                GpsStatusCard(
-                    locationName = uiState.gpsLocationName,
-                    lat = uiState.gpsLat,
-                    lng = uiState.gpsLng,
-                    accuracy = uiState.gpsAccuracy,
-                    timestamp = uiState.gpsTimestamp,
-                    isFetching = uiState.isFetchingGps,
-                    gpsError = uiState.gpsError,
-                    onRefreshClick = { requestGpsCapture() }
-                )
+            // 6. GPS, Photos & Notes (Compact Bordered Container)
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(6.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    CompactGpsStatusBlock(
+                        locationName = uiState.gpsLocationName,
+                        accuracy = uiState.gpsAccuracy,
+                        timestamp = uiState.gpsTimestamp,
+                        isFetching = uiState.isFetchingGps,
+                        gpsError = uiState.gpsError,
+                        onRefreshClick = { requestGpsCapture() }
+                    )
 
-                PhotoCaptureField(
-                    label = "Capture Nameplate Photo *",
-                    photoPath = uiState.nameplatePhotoPath,
-                    onCaptureClick = { launchCamera("NAMEPLATE") },
-                    onDeleteClick = viewModel::deleteNameplatePhoto
-                )
+                    PhotoCaptureField(
+                        fieldTitle = "Name Plate/Signboard View Photo*",
+                        label = "Take Nameplate/Signboard Photo",
+                        photoPath = uiState.nameplatePhotoPath,
+                        onCaptureClick = { launchCamera("NAMEPLATE") },
+                        onDeleteClick = viewModel::deleteNameplatePhoto,
+                        useCompactSolidButton = true
+                    )
 
-                PhotoCaptureField(
-                    label = "Capture Visiting Card / RX Pad (Optional)",
-                    photoPath = uiState.visitingCardPhotoPath,
-                    onCaptureClick = { launchCamera("VISITING_CARD") },
-                    onDeleteClick = viewModel::deleteVisitingCardPhoto
-                )
+                    PhotoCaptureField(
+                        fieldTitle = "Visiting Card/RX Pad Photo",
+                        label = "Take Visiting Card/RX Pad Photo",
+                        photoPath = uiState.visitingCardPhotoPath,
+                        onCaptureClick = { launchCamera("VISITING_CARD") },
+                        onDeleteClick = viewModel::deleteVisitingCardPhoto,
+                        useCompactSolidButton = true
+                    )
+
+                    OutlinedTextField(
+                        value = uiState.notes,
+                        onValueChange = viewModel::onNotesChange,
+                        placeholder = {
+                            Text(
+                                text = "Notes",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        },
+                        minLines = 1,
+                        maxLines = 3,
+                        shape = RoundedCornerShape(4.dp),
+                        textStyle = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
 
             uiState.submitError?.let { error ->
@@ -830,22 +857,39 @@ fun CreateDoctorScreen(
                     .padding(bottom = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                OutlinedButton(
-                    onClick = onBackClick,
+                Button(
+                    onClick = {
+                        viewModel.clearCapturedPhotos()
+                        onBackClick()
+                    },
                     enabled = !uiState.isSubmitting,
+                    shape = RoundedCornerShape(6.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
                     modifier = Modifier
                         .weight(1f)
-                        .height(50.dp)
+                        .height(48.dp)
                 ) {
-                    Text("Cancel")
+                    Text(
+                        text = "Cancel",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
 
                 Button(
                     onClick = viewModel::submitProposal,
                     enabled = uiState.canSubmit,
+                    shape = RoundedCornerShape(6.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
                     modifier = Modifier
                         .weight(1f)
-                        .height(50.dp)
+                        .height(48.dp)
                 ) {
                     if (uiState.isSubmitting) {
                         CircularProgressIndicator(
@@ -856,7 +900,11 @@ fun CreateDoctorScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Submitting...")
                     } else {
-                        Text("Submit")
+                        Text(
+                            text = "Submit",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
             }
@@ -998,48 +1046,8 @@ fun CreateDoctorScreen(
 }
 
 @Composable
-private fun SectionCard(
-    title: String,
-    trailing: (@Composable () -> Unit)? = null,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f)
-                )
-                if (trailing != null) {
-                    trailing()
-                }
-            }
-            content()
-        }
-    }
-}
-
-@Composable
-private fun GpsStatusCard(
+private fun CompactGpsStatusBlock(
     locationName: String,
-    lat: Double?,
-    lng: Double?,
     accuracy: Float?,
     timestamp: String,
     isFetching: Boolean,
@@ -1048,90 +1056,111 @@ private fun GpsStatusCard(
 ) {
     val accuracyColor = when {
         accuracy == null -> MaterialTheme.colorScheme.onSurfaceVariant
-        accuracy <= 25f -> Color(0xFF1B8A4B)
-        accuracy <= 50f -> Color(0xFFB26A00)
+        accuracy <= 25f -> Color(0xFF2E7D32)
+        accuracy <= 50f -> Color(0xFFEF6C00)
         else -> MaterialTheme.colorScheme.error
     }
 
-    val accuracyLabel = when {
-        accuracy == null -> "Not captured"
-        accuracy <= 25f -> "${accuracy.roundToInt()}m (Excellent <= 25m)"
-        accuracy <= 50f -> "${accuracy.roundToInt()}m (Acceptable <= 50m)"
-        else -> "${accuracy.roundToInt()}m (Too low > 50m)"
+    val locationText = when {
+        isFetching && locationName.isBlank() -> "Fetching..."
+        locationName.isNotBlank() -> locationName
+        else -> "Not captured"
     }
 
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth()
+    val accuracyText = if (accuracy != null) {
+        String.format(Locale.US, "Accuracy: %.3f meters", accuracy)
+    } else {
+        "Accuracy: Not captured"
+    }
+
+    val displayTimestamp = timestamp.replace(", ", " ").ifBlank { "--" }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+        Text(
+            text = "Location: $locationText",
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.error
+        )
+
+        Text(
+            text = accuracyText,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Bold,
+            color = accuracyColor
+        )
+
+        if (accuracy != null && accuracy > 50f) {
+            Text(
+                text = "Accuracy must be <= 50m to submit",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error
+            )
+        } else if (!gpsError.isNullOrBlank()) {
+            Text(
+                text = gpsError,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(24.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            Text(
+                text = "Timestamp",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = displayTimestamp,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+
+        Spacer(modifier = Modifier.height(2.dp))
+
+        Button(
+            onClick = onRefreshClick,
+            enabled = !isFetching,
+            shape = RoundedCornerShape(4.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+        ) {
+            if (isFetching) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.onPrimary
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Capturing GPS...",
+                    style = MaterialTheme.typography.labelLarge
+                )
+            } else {
                 Icon(
                     imageVector = Icons.Outlined.GpsFixed,
                     contentDescription = null,
-                    tint = accuracyColor
+                    modifier = Modifier.size(20.dp)
                 )
+                Spacer(modifier = Modifier.width(10.dp))
                 Text(
-                    text = if (locationName.isNotBlank()) locationName else "Fetching chamber location...",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.weight(1f)
+                    text = "Refresh GPS Location",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Medium
                 )
-            }
-
-            if (lat != null && lng != null) {
-                Text(
-                    text = String.format(Locale.US, "Coords: %.5f, %.5f", lat, lng),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Text(
-                text = "Accuracy: $accuracyLabel",
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.SemiBold,
-                color = accuracyColor
-            )
-
-            if (timestamp.isNotBlank()) {
-                Text(
-                    text = "Captured: $timestamp",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            if (!gpsError.isNullOrBlank()) {
-                Text(
-                    text = gpsError,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
-                )
-            }
-
-            OutlinedButton(
-                onClick = onRefreshClick,
-                enabled = !isFetching,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                if (isFetching) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Capturing GPS...")
-                } else {
-                    Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Refresh GPS Location")
-                }
             }
         }
     }
