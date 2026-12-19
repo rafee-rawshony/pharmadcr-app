@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -49,9 +48,11 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.GpsFixed
 import androidx.compose.material.icons.outlined.HourglassTop
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -117,6 +118,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private sealed interface CallPicker {
     data class CallTargetBrand(val index: Int) : CallPicker
@@ -124,7 +126,8 @@ private sealed interface CallPicker {
     data object NewChamberTerritory : CallPicker
     data object NewChamberDays : CallPicker
     data class NewChamberTargetBrand(val index: Int) : CallPicker
-    data object RxMedicineTag : CallPicker
+    data class CallPhotoMedicineTag(val photoId: String) : CallPicker
+    data class RxPhotoMedicineTag(val photoId: String) : CallPicker
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -299,6 +302,10 @@ fun CallDoctorScreen(
                         onTakePrescriptionPhoto = { activeCameraTarget = "PRESCRIPTION" },
                         onPreviewPhoto = { path -> zoomPreviewPath = "Prescription Preview" to path },
                         onDeletePrescriptionPhoto = viewModel::deletePrescriptionPhoto,
+                        onAddMedicineToPhoto = { photoId ->
+                            activePicker = CallPicker.CallPhotoMedicineTag(photoId)
+                        },
+                        onRemoveMedicineFromPhoto = viewModel::removeMedicineFromCallPhoto,
                         onCancel = { handleExit() },
                         onSubmit = viewModel::submitCall
                     )
@@ -311,8 +318,10 @@ fun CallDoctorScreen(
                         onTakeRxPhoto = { activeCameraTarget = "RX_CAPTURE" },
                         onPreviewPhoto = { path -> zoomPreviewPath = "Prescription Preview" to path },
                         onDeleteRxPhoto = viewModel::deleteRxPhoto,
-                        onOpenMedicinePicker = { activePicker = CallPicker.RxMedicineTag },
-                        onRemoveMedicine = viewModel::removeRxMedicine,
+                        onAddMedicineToPhoto = { photoId ->
+                            activePicker = CallPicker.RxPhotoMedicineTag(photoId)
+                        },
+                        onRemoveMedicineFromPhoto = viewModel::removeMedicineFromRxPhoto,
                         onNotesChange = viewModel::onRxNotesChange,
                         onDismissSuccess = viewModel::dismissRxSuccessMessage,
                         onSubmitRx = viewModel::submitRx
@@ -445,11 +454,20 @@ fun CallDoctorScreen(
                 onDismissRequest = { activePicker = null }
             )
 
-            CallPicker.RxMedicineTag -> SearchableSingleSelectDialog(
-                title = "Tag Medicine (Optional)",
-                items = viewModel.rxMedicineSelectItems(),
+            is CallPicker.CallPhotoMedicineTag -> SearchableSingleSelectDialog(
+                title = "Add Medicine to Prescription",
+                items = viewModel.callPhotoMedicineSelectItems(picker.photoId),
                 onItemSelected = { selected ->
-                    viewModel.addRxMedicineByDisplayName(selected.title)
+                    viewModel.addMedicineToCallPhoto(picker.photoId, selected.title)
+                },
+                onDismissRequest = { activePicker = null }
+            )
+
+            is CallPicker.RxPhotoMedicineTag -> SearchableSingleSelectDialog(
+                title = "Add Medicine to Prescription",
+                items = viewModel.rxPhotoMedicineSelectItems(picker.photoId),
+                onItemSelected = { selected ->
+                    viewModel.addMedicineToRxPhoto(picker.photoId, selected.title)
                 },
                 onDismissRequest = { activePicker = null }
             )
@@ -570,6 +588,8 @@ private fun DoctorCallTabContent(
     onTakePrescriptionPhoto: () -> Unit,
     onPreviewPhoto: (String) -> Unit,
     onDeletePrescriptionPhoto: (String) -> Unit,
+    onAddMedicineToPhoto: (String) -> Unit,
+    onRemoveMedicineFromPhoto: (String, Int) -> Unit,
     onCancel: () -> Unit,
     onSubmit: () -> Unit
 ) {
@@ -856,7 +876,9 @@ private fun DoctorCallTabContent(
                 locationName = uiState.gpsLocationName,
                 accuracy = uiState.gpsAccuracy,
                 timestamp = uiState.gpsTimestamp,
-                distanceMeters = uiState.distanceMeters,
+                chamberSelected = uiState.selectedChamber != null,
+                hasChamberPin = uiState.hasSelectedChamberPin,
+                chamberDistanceMeters = uiState.chamberDistanceMeters,
                 isFetching = uiState.isFetchingGps,
                 gpsError = uiState.gpsError,
                 onRefreshClick = onRefreshGps
@@ -864,15 +886,17 @@ private fun DoctorCallTabContent(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-            // Mandatory Prescription Photo * block with zoomable thumbnails & delete support.
-            PrescriptionPhotoListField(
+            // Mandatory Prescription Photo * block with per-photo zoom, delete, and medicine tagging.
+            CapturedRxPhotoListField(
                 label = "Prescription Photo *",
                 buttonText = "Take Prescription Photo",
-                photoPaths = uiState.prescriptionPhotoPaths,
+                photos = uiState.prescriptionPhotos,
                 enabled = !uiState.isSubmitting,
                 onTakePhotoClick = onTakePrescriptionPhoto,
                 onPreviewPhoto = onPreviewPhoto,
-                onDeletePhoto = onDeletePrescriptionPhoto
+                onDeletePhoto = onDeletePrescriptionPhoto,
+                onAddMedicineClick = onAddMedicineToPhoto,
+                onRemoveMedicine = onRemoveMedicineFromPhoto
             )
         }
 
@@ -949,7 +973,6 @@ private fun DoctorCallTabContent(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CaptureRxTabContent(
     uiState: CallDoctorUiState,
@@ -959,8 +982,8 @@ private fun CaptureRxTabContent(
     onTakeRxPhoto: () -> Unit,
     onPreviewPhoto: (String) -> Unit,
     onDeleteRxPhoto: (String) -> Unit,
-    onOpenMedicinePicker: () -> Unit,
-    onRemoveMedicine: (Int) -> Unit,
+    onAddMedicineToPhoto: (String) -> Unit,
+    onRemoveMedicineFromPhoto: (String, Int) -> Unit,
     onNotesChange: (String) -> Unit,
     onDismissSuccess: () -> Unit,
     onSubmitRx: () -> Unit
@@ -1030,7 +1053,14 @@ private fun CaptureRxTabContent(
                 onClick = onOpenDoctorSearch
             )
 
-            uiState.rxSelectedDoctor?.let { doc ->
+            if (uiState.rxSelectedDoctor == null) {
+                Text(
+                    text = "You can capture and tag prescriptions below first, then select a doctor before submitting.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                val doc = uiState.rxSelectedDoctor
                 SelectedDoctorSummaryBox(doctor = doc)
 
                 val chambers = doc.chambers.orEmpty()
@@ -1066,87 +1096,21 @@ private fun CaptureRxTabContent(
             }
         }
 
-        // Section 2: Prescription Photo * & Notes
+        // Section 2: Prescription Photo * & Notes (per-photo medicine tagging always enabled)
         CompactSectionContainer(title = "Prescription Photo * & Notes") {
-            PrescriptionPhotoListField(
+            CapturedRxPhotoListField(
                 label = "Prescription Photo *",
                 buttonText = "Take Prescription Photo",
-                photoPaths = uiState.rxPhotoPaths,
+                photos = uiState.rxPhotos,
                 enabled = !uiState.isSubmittingRx,
                 onTakePhotoClick = onTakeRxPhoto,
                 onPreviewPhoto = onPreviewPhoto,
-                onDeletePhoto = onDeleteRxPhoto
+                onDeletePhoto = onDeleteRxPhoto,
+                onAddMedicineClick = onAddMedicineToPhoto,
+                onRemoveMedicine = onRemoveMedicineFromPhoto
             )
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "Tagged Medicines (Optional)",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
-
-                OutlinedButton(
-                    onClick = onOpenMedicinePicker,
-                    enabled = !uiState.isSubmittingRx,
-                    shape = RoundedCornerShape(6.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(40.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
-                ) {
-                    Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Tag Medicine",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-
-                if (uiState.rxSelectedMedicines.isNotEmpty()) {
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        uiState.rxSelectedMedicines.forEach { med ->
-                            Surface(
-                                shape = RoundedCornerShape(4.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Text(
-                                        text = med.displayName,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                    IconButton(
-                                        onClick = { onRemoveMedicine(med.productId) },
-                                        enabled = !uiState.isSubmittingRx,
-                                        modifier = Modifier.size(20.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Close,
-                                            contentDescription = "Remove ${med.displayName}",
-                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
 
             OutlinedTextField(
                 value = uiState.rxNotes,
@@ -1818,7 +1782,9 @@ private fun CreateNewChamberModal(
                         locationName = gpsLocationName,
                         accuracy = gpsAccuracy,
                         timestamp = gpsTimestamp,
-                        distanceMeters = null,
+                        chamberSelected = false,
+                        hasChamberPin = false,
+                        chamberDistanceMeters = null,
                         isFetching = isFetchingGps,
                         gpsError = gpsError,
                         onRefreshClick = onRefreshGps
@@ -1826,18 +1792,18 @@ private fun CreateNewChamberModal(
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                    PrescriptionPhotoListField(
+                    SinglePhotoCaptureField(
                         label = "Name Plate/Signboard Photo *",
                         buttonText = if (form.nameplatePhotoPath.isNullOrBlank()) {
                             "Take Nameplate/Signboard Photo"
                         } else {
                             "Retake Nameplate/Signboard Photo"
                         },
-                        photoPaths = listOfNotNull(form.nameplatePhotoPath?.takeIf { it.isNotBlank() }),
+                        photoPath = form.nameplatePhotoPath,
                         enabled = !form.isSubmitting,
                         onTakePhotoClick = onCaptureNameplate,
                         onPreviewPhoto = onPreviewNameplate,
-                        onDeletePhoto = { onDeleteNameplate() }
+                        onDeletePhoto = onDeleteNameplate
                     )
 
                     OutlinedTextField(
@@ -2321,7 +2287,9 @@ private fun CompactGpsStatusBlock(
     locationName: String,
     accuracy: Float?,
     timestamp: String,
-    distanceMeters: Double?,
+    chamberSelected: Boolean,
+    hasChamberPin: Boolean,
+    chamberDistanceMeters: Float?,
     isFetching: Boolean,
     gpsError: String?,
     onRefreshClick: () -> Unit
@@ -2365,12 +2333,73 @@ private fun CompactGpsStatusBlock(
             color = accuracyColor
         )
 
-        if (distanceMeters != null) {
-            Text(
-                text = "Distance from chamber pin: ${distanceMeters.toInt()}m",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        // 50m chamber geofence check against selected chamber pin; falls back to live-GPS-only when pin is absent.
+        if (chamberSelected) {
+            if (!hasChamberPin) {
+                Surface(
+                    shape = RoundedCornerShape(4.dp),
+                    color = Color(0xFFFFF8E1),
+                    border = BorderStroke(1.dp, Color(0xFFF57C00).copy(alpha = 0.7f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Info,
+                            contentDescription = null,
+                            tint = Color(0xFFE65100),
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Chamber GPS pin not set — verifying live location only",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Medium,
+                            color = Color(0xFFE65100)
+                        )
+                    }
+                }
+            } else if (chamberDistanceMeters != null) {
+                val roundedMeters = chamberDistanceMeters.roundToInt()
+                val withinRange = chamberDistanceMeters <= 50f
+                val bgColor = if (withinRange) Color(0xFFE8F5E9) else MaterialTheme.colorScheme.errorContainer
+                val borderColor = if (withinRange) Color(0xFF1B8A4B) else MaterialTheme.colorScheme.error
+                val textColor = if (withinRange) Color(0xFF145A32) else MaterialTheme.colorScheme.onErrorContainer
+                val icon = if (withinRange) Icons.Outlined.CheckCircle else Icons.Outlined.Warning
+                val message = if (withinRange) {
+                    "Verified: Within chamber range (${roundedMeters}m away)"
+                } else {
+                    "Outside chamber range (${roundedMeters}m away) — move within 50m to submit"
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(4.dp),
+                    color = bgColor,
+                    border = BorderStroke(1.dp, borderColor),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = if (withinRange) Color(0xFF1B8A4B) else MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = textColor
+                        )
+                    }
+                }
+            }
         }
 
         if (accuracy != null && accuracy > 50f) {
@@ -2443,15 +2472,211 @@ private fun CompactGpsStatusBlock(
     }
 }
 
+// Per-photo Rx list: each captured prescription keeps its own tagged medicines attached to that photo.
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PrescriptionPhotoListField(
+private fun CapturedRxPhotoListField(
     label: String,
     buttonText: String,
-    photoPaths: List<String>,
+    photos: List<CapturedRxPhoto>,
     enabled: Boolean,
     onTakePhotoClick: () -> Unit,
     onPreviewPhoto: (String) -> Unit,
-    onDeletePhoto: (String) -> Unit
+    onDeletePhoto: (String) -> Unit,
+    onAddMedicineClick: (String) -> Unit,
+    onRemoveMedicine: (String, Int) -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary
+        )
+
+        Button(
+            onClick = onTakePhotoClick,
+            enabled = enabled,
+            shape = RoundedCornerShape(4.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.PhotoCamera,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = buttonText,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        photos.forEachIndexed { index, photo ->
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        ZoomablePhotoThumbnail(
+                            photoPath = photo.filePath,
+                            enabled = enabled,
+                            onPreviewClick = { onPreviewPhoto(photo.filePath) },
+                            onDeleteClick = { onDeletePhoto(photo.id) },
+                            thumbnailSize = 96.dp
+                        )
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Rx #${index + 1}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                IconButton(
+                                    onClick = { onDeletePhoto(photo.id) },
+                                    enabled = enabled,
+                                    modifier = Modifier.size(28.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Delete,
+                                        contentDescription = "Delete Rx #${index + 1}",
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+
+                            OutlinedButton(
+                                onClick = { onAddMedicineClick(photo.id) },
+                                enabled = enabled,
+                                shape = RoundedCornerShape(4.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(34.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Add,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "Add Medicine",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            if (photo.taggedProducts.isEmpty()) {
+                                Text(
+                                    text = "No medicines tagged (optional)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    if (photo.taggedProducts.isNotEmpty()) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            photo.taggedProducts.forEach { product ->
+                                val chipLabel = product.brandName
+                                    ?.trim()
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?: product.displayName
+                                Surface(
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(
+                                            start = 8.dp,
+                                            end = 4.dp,
+                                            top = 3.dp,
+                                            bottom = 3.dp
+                                        ),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = chipLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                                        )
+                                        IconButton(
+                                            onClick = { onRemoveMedicine(photo.id, product.productId) },
+                                            enabled = enabled,
+                                            modifier = Modifier.size(18.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Close,
+                                                contentDescription = "Remove $chipLabel",
+                                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SinglePhotoCaptureField(
+    label: String,
+    buttonText: String,
+    photoPath: String?,
+    enabled: Boolean,
+    onTakePhotoClick: () -> Unit,
+    onPreviewPhoto: (String) -> Unit,
+    onDeletePhoto: () -> Unit
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -2490,20 +2715,13 @@ private fun PrescriptionPhotoListField(
             )
         }
 
-        if (photoPaths.isNotEmpty()) {
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(photoPaths, key = { it }) { path ->
-                    ZoomablePhotoThumbnail(
-                        photoPath = path,
-                        enabled = enabled,
-                        onPreviewClick = { onPreviewPhoto(path) },
-                        onDeleteClick = { onDeletePhoto(path) }
-                    )
-                }
-            }
+        if (!photoPath.isNullOrBlank()) {
+            ZoomablePhotoThumbnail(
+                photoPath = photoPath,
+                enabled = enabled,
+                onPreviewClick = { onPreviewPhoto(photoPath) },
+                onDeleteClick = onDeletePhoto
+            )
         }
     }
 }
@@ -2513,7 +2731,8 @@ private fun ZoomablePhotoThumbnail(
     photoPath: String,
     enabled: Boolean,
     onPreviewClick: () -> Unit,
-    onDeleteClick: () -> Unit
+    onDeleteClick: () -> Unit,
+    thumbnailSize: androidx.compose.ui.unit.Dp? = null
 ) {
     val fileStamp = remember(photoPath) {
         File(photoPath).let { "${it.lastModified()}_${it.length()}" }
@@ -2527,11 +2746,16 @@ private fun ZoomablePhotoThumbnail(
         }
     }
 
+    val boxModifier = if (thumbnailSize != null) {
+        Modifier.size(thumbnailSize)
+    } else {
+        Modifier.size(width = 132.dp, height = 140.dp)
+    }
+
     Surface(
         shape = RoundedCornerShape(6.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier
-            .size(width = 132.dp, height = 140.dp)
+        modifier = boxModifier
             .clickable(enabled = enabled, onClick = onPreviewClick)
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
