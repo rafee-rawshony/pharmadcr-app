@@ -44,7 +44,8 @@ object CreateDoctorDefaults {
         "DMF", "DMS", "LMAF", "LMP", "MVBV", "RMP"
     )
     val QUALIFIED_DEGREES = listOf("MBBS", "BDS")
-    val CHAMBER_TYPES = listOf("Private Chamber", "Clinic", "Hospital", "Diagnostic Center")
+    val CHAMBER_TYPES = listOf("Base/Regular", "Multiple/Additional", "Migratory/Guest")
+    val WORK_LOCATIONS = listOf("Head Quarter", "Ex-Head Quarter")
     val VISITING_SHIFTS = listOf("Morning", "Evening")
     val VISITING_DAYS = listOf("Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri")
 }
@@ -135,6 +136,33 @@ data class CreateDoctorUiState(
     val isGpsAcceptable: Boolean
         get() = gpsLat != null && gpsLng != null && gpsAccuracy != null && gpsAccuracy <= 50f
 
+    // Warns when the typed/prefilled chamber name + visiting shift matches an existing chamber on this doctor.
+    val duplicateChamberWarning: String?
+        get() {
+            val trimmedName = chamberName.trim()
+            if (trimmedName.isEmpty() || existingChambers.isEmpty()) return null
+            val sameNameChambers = existingChambers.filter {
+                it.chamberName?.trim().equals(trimmedName, ignoreCase = true)
+            }
+            if (sameNameChambers.isEmpty()) return null
+            val shift = visitingShift.trim()
+            return if (shift.isNotEmpty()) {
+                val exactMatch = sameNameChambers.firstOrNull {
+                    it.visitingShift?.trim().equals(shift, ignoreCase = true)
+                }
+                exactMatch?.let {
+                    "Duplicate warning: \"$trimmedName\" for $shift shift already exists for this doctor."
+                }
+            } else {
+                val shifts = sameNameChambers.mapNotNull { it.visitingShift?.takeIf { s -> s.isNotBlank() } }.distinct()
+                if (shifts.isNotEmpty()) {
+                    "Existing chamber prefilled (current shift: ${shifts.joinToString(", ")}). Choose shift or edit details."
+                } else {
+                    null
+                }
+            }
+        }
+
     val canSubmit: Boolean
         get() {
             val nameValid = fullName.removePrefix("DR. ").trim().isNotEmpty()
@@ -154,6 +182,7 @@ data class CreateDoctorUiState(
                 chamberName.isNotBlank() &&
                 chamberAddress.isNotBlank() &&
                 (chamberPhone.isEmpty() || CreateDoctorViewModel.PHONE_REGEX.matches(chamberPhone)) &&
+                workLocation.isNotBlank() &&
                 selectedTerritoryId != null &&
                 visitingShift.isNotBlank() &&
                 visitingDays.isNotEmpty() &&
@@ -786,30 +815,16 @@ class CreateDoctorViewModel(
 
     // --- Section 4: Chamber Information ---
 
+    // Prefills Chamber Name, Address, Phone, and Territory from an existing chamber reference.
     fun selectExistingChamberForReference(chamber: DoctorChamberDto) {
-        val daysList = chamber.visitingDays
-            ?.split(",")
-            ?.map { it.trim() }
-            ?.filter { it.isNotEmpty() }
-            .orEmpty()
-        val patientsStr = chamber.patientsPerDay?.toString().orEmpty()
         _uiState.update { state ->
             state.copy(
-                chamberType = chamber.chamberType.orEmpty(),
                 chamberName = chamber.chamberName.orEmpty(),
                 chamberAddress = chamber.chamberAddress.orEmpty(),
                 chamberPhone = chamber.chamberPhone.orEmpty().filter { it.isDigit() }.take(11),
-                workLocation = chamber.workLocation.orEmpty(),
+                chamberPhoneError = null,
                 selectedTerritoryId = chamber.territoryId ?: state.selectedTerritoryId,
-                selectedTerritoryName = chamber.territoryName?.takeIf { it.isNotBlank() } ?: state.selectedTerritoryName,
-                visitingShift = chamber.visitingShift.orEmpty(),
-                visitingDays = daysList,
-                patientsPerDay = patientsStr,
-                chamberCategory = chamber.chamberCategory?.takeIf { it.isNotBlank() }
-                    ?: computeChamberCategory(chamber.patientsPerDay),
-                targetBrands = chamber.targetBrands?.takeIf { it.isNotEmpty() }
-                    ?.let { brands -> if (brands.size < 3) brands + List(3 - brands.size) { "" } else brands }
-                    ?: listOf("", "", "")
+                selectedTerritoryName = chamber.territoryName?.takeIf { it.isNotBlank() } ?: state.selectedTerritoryName
             )
         }
     }
@@ -847,14 +862,14 @@ class CreateDoctorViewModel(
     fun onChamberPhoneChange(input: String) {
         val digits = input.filter { it.isDigit() }.take(11)
         val error = if (digits.isNotEmpty() && !PHONE_REGEX.matches(digits)) {
-            "Enter a valid 11-digit mobile number starting with 01"
+            "Invalid phone number (must start with 01 and be 11 digits)"
         } else {
             null
         }
         _uiState.update { it.copy(chamberPhone = digits, chamberPhoneError = error) }
     }
 
-    fun onWorkLocationChange(location: String) {
+    fun onWorkLocationSelected(location: String) {
         _uiState.update { it.copy(workLocation = location) }
     }
 

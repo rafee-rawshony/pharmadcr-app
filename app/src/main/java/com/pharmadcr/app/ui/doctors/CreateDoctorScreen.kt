@@ -37,7 +37,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Assignment
-import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.outlined.Add
@@ -116,9 +115,7 @@ private sealed interface ActivePicker {
     data object Specialty : ActivePicker
     data object SpecializeDegrees : ActivePicker
     data object Designation : ActivePicker
-    data object ChamberType : ActivePicker
     data object Territory : ActivePicker
-    data object VisitingShift : ActivePicker
     data object VisitingDays : ActivePicker
     data class TargetBrand(val index: Int) : ActivePicker
 }
@@ -553,111 +550,130 @@ fun CreateDoctorScreen(
                 }
             }
 
-            // 4. Chamber Information (unlocked after Check Duplicate)
-            SectionCard(
-                title = "Chamber Information",
-                trailing = {
-                    if (uiState.chamberCategory.isNotBlank()) {
-                        ClassificationBadge(label = "Category: ${uiState.chamberCategory}")
-                    }
-                }
-            ) {
-                if (!uiState.isChamberUnlocked) {
+            // 4. Chamber Information (Compact Wireframe Layout, unlocked after Check Duplicate)
+            val chamberEnabled = uiState.duplicateChecked && uiState.isChamberUnlocked
+            CompactSectionContainer(title = "Chamber Information") {
+                if (!chamberEnabled) {
                     Text(
-                        text = "Complete Check Duplicate above to unlock Chamber Information.",
+                        text = "Please tap Check Duplicate Doctor first to unlock Chamber Information",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(bottom = 2.dp)
+                    )
+                }
+
+                CompactDropdownSelectorBox(
+                    label = "Chamber Type *",
+                    selectedValue = uiState.chamberType,
+                    options = CreateDoctorDefaults.CHAMBER_TYPES,
+                    onOptionSelected = viewModel::onChamberTypeSelected,
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = chamberEnabled,
+                    placeholder = "Select"
+                )
+
+                CompactChamberNameRow(
+                    value = uiState.chamberName,
+                    onValueChange = viewModel::onChamberNameChange,
+                    enabled = chamberEnabled,
+                    onOpenChamberList = { showExistingChambersDialog = true }
+                )
+
+                uiState.duplicateChamberWarning?.let { warning ->
+                    Text(
+                        text = warning,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFFB26A00),
+                        modifier = Modifier.padding(horizontal = 2.dp)
+                    )
+                }
+
+                CompactOutlinedTextField(
+                    value = uiState.chamberAddress,
+                    onValueChange = viewModel::onChamberAddressChange,
+                    label = "Address *",
+                    enabled = chamberEnabled,
+                    readOnly = !chamberEnabled,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                CompactOutlinedTextField(
+                    value = uiState.chamberPhone,
+                    onValueChange = viewModel::onChamberPhoneChange,
+                    label = "Chamber Phone Number",
+                    enabled = chamberEnabled,
+                    readOnly = !chamberEnabled,
+                    isError = uiState.chamberPhoneError != null,
+                    errorMessage = uiState.chamberPhoneError,
+                    showErrorIcon = uiState.chamberPhoneError != null,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                CompactDropdownSelectorBox(
+                    label = "Work Location *",
+                    selectedValue = uiState.workLocation,
+                    options = CreateDoctorDefaults.WORK_LOCATIONS,
+                    onOptionSelected = viewModel::onWorkLocationSelected,
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = chamberEnabled,
+                    placeholder = "Select"
+                )
+
+                CompactDialogSelectorBox(
+                    label = "Territory *",
+                    value = uiState.selectedTerritoryName,
+                    placeholder = "Select Territory",
+                    enabled = chamberEnabled,
+                    onClick = { activePicker = ActivePicker.Territory },
+                    showDropdownArrow = true
+                )
+
+                // Visiting Shift must be selected first, then Visiting Days multi-select.
+                CompactDropdownSelectorBox(
+                    label = "Visiting Shift *",
+                    selectedValue = uiState.visitingShift,
+                    options = CreateDoctorDefaults.VISITING_SHIFTS,
+                    onOptionSelected = viewModel::onVisitingShiftSelected,
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = chamberEnabled,
+                    placeholder = "Select Visiting Shift"
+                )
+
+                CompactDialogSelectorBox(
+                    label = "Visiting Days *",
+                    value = uiState.visitingDays.joinToString(", "),
+                    placeholder = "-- Select Visiting Day --",
+                    enabled = chamberEnabled && uiState.visitingShift.isNotBlank(),
+                    onClick = { activePicker = ActivePicker.VisitingDays }
+                )
+
+                CompactOutlinedTextField(
+                    value = uiState.patientsPerDay,
+                    onValueChange = viewModel::onPatientsPerDayChange,
+                    label = "Patient Per Day *",
+                    enabled = chamberEnabled,
+                    readOnly = !chamberEnabled,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Category : ",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurface
                     )
-                } else {
-                    PickerTextField(
-                        label = "Chamber Type *",
-                        value = uiState.chamberType,
-                        onClick = { activePicker = ActivePicker.ChamberType },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    OutlinedTextField(
-                        value = uiState.chamberName,
-                        onValueChange = viewModel::onChamberNameChange,
-                        label = { Text("Chamber Name *") },
-                        singleLine = true,
-                        trailingIcon = if (uiState.existingChambers.isNotEmpty() || uiState.existingDoctorId != null) {
-                            {
-                                IconButton(onClick = { showExistingChambersDialog = true }) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Outlined.FormatListBulleted,
-                                        contentDescription = "View existing chambers"
-                                    )
-                                }
-                            }
-                        } else {
-                            null
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    OutlinedTextField(
-                        value = uiState.chamberAddress,
-                        onValueChange = viewModel::onChamberAddressChange,
-                        label = { Text("Chamber Address *") },
-                        minLines = 2,
-                        maxLines = 3,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    OutlinedTextField(
-                        value = uiState.chamberPhone,
-                        onValueChange = viewModel::onChamberPhoneChange,
-                        label = { Text("Chamber Phone (Optional)") },
-                        singleLine = true,
-                        isError = uiState.chamberPhoneError != null,
-                        supportingText = uiState.chamberPhoneError?.let { msg -> { Text(msg) } },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    OutlinedTextField(
-                        value = uiState.workLocation,
-                        onValueChange = viewModel::onWorkLocationChange,
-                        label = { Text("Work Location (Optional)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    PickerTextField(
-                        label = "Territory *",
-                        value = uiState.selectedTerritoryName,
-                        onClick = { activePicker = ActivePicker.Territory },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    // Visiting Shift must be selected first, then Visiting Days multi-select.
-                    PickerTextField(
-                        label = "Visiting Shift *",
-                        value = uiState.visitingShift,
-                        onClick = { activePicker = ActivePicker.VisitingShift },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    PickerTextField(
-                        label = "Visiting Days *",
-                        value = uiState.visitingDays.joinToString(", "),
-                        enabled = uiState.visitingShift.isNotBlank(),
-                        placeholder = if (uiState.visitingShift.isBlank()) "Select Visiting Shift first" else "",
-                        onClick = { activePicker = ActivePicker.VisitingDays },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    OutlinedTextField(
-                        value = uiState.patientsPerDay,
-                        onValueChange = viewModel::onPatientsPerDayChange,
-                        label = { Text("Patients Per Day *") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        supportingText = {
-                            Text("0–10: Category C | 11–20: Category B | 21+: Category A")
-                        },
-                        modifier = Modifier.fillMaxWidth()
+                    Text(
+                        text = uiState.chamberCategory,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
             }
@@ -831,14 +847,6 @@ fun CreateDoctorScreen(
             onDismissRequest = { activePicker = null }
         )
 
-        ActivePicker.ChamberType -> SearchableSingleSelectDialog(
-            title = "Select Chamber Type",
-            items = CreateDoctorDefaults.CHAMBER_TYPES,
-            selectedItem = uiState.chamberType,
-            onItemSelected = viewModel::onChamberTypeSelected,
-            onDismissRequest = { activePicker = null }
-        )
-
         ActivePicker.Territory -> {
             val territoryOptions = uiState.territories.map { it.displayName }
             SearchableSingleSelectDialog(
@@ -852,14 +860,6 @@ fun CreateDoctorScreen(
                 onDismissRequest = { activePicker = null }
             )
         }
-
-        ActivePicker.VisitingShift -> SearchableSingleSelectDialog(
-            title = "Select Visiting Shift",
-            items = CreateDoctorDefaults.VISITING_SHIFTS,
-            selectedItem = uiState.visitingShift,
-            onItemSelected = viewModel::onVisitingShiftSelected,
-            onDismissRequest = { activePicker = null }
-        )
 
         ActivePicker.VisitingDays -> SearchableMultiSelectDialog(
             title = "Select Visiting Days",
@@ -949,22 +949,6 @@ private fun SectionCard(
             }
             content()
         }
-    }
-}
-
-@Composable
-private fun ClassificationBadge(label: String) {
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = MaterialTheme.colorScheme.primaryContainer
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-        )
     }
 }
 
@@ -1152,6 +1136,7 @@ private fun CompactOutlinedTextField(
     onValueChange: (String) -> Unit,
     label: String,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     readOnly: Boolean = false,
     isError: Boolean = false,
     errorMessage: String? = null,
@@ -1162,9 +1147,11 @@ private fun CompactOutlinedTextField(
     val colors = OutlinedTextFieldDefaults.colors(
         focusedBorderColor = MaterialTheme.colorScheme.primary,
         unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+        disabledBorderColor = MaterialTheme.colorScheme.outlineVariant,
         errorBorderColor = MaterialTheme.colorScheme.error,
         focusedLabelColor = MaterialTheme.colorScheme.primary,
         unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
         errorLabelColor = MaterialTheme.colorScheme.error
     )
 
@@ -1172,10 +1159,15 @@ private fun CompactOutlinedTextField(
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
+            enabled = enabled,
             readOnly = readOnly,
             singleLine = true,
             textStyle = MaterialTheme.typography.bodyMedium.copy(
-                color = MaterialTheme.colorScheme.onSurface
+                color = if (enabled) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
             ),
             keyboardOptions = keyboardOptions,
             cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -1187,7 +1179,7 @@ private fun CompactOutlinedTextField(
                 OutlinedTextFieldDefaults.DecorationBox(
                     value = value,
                     innerTextField = innerTextField,
-                    enabled = true,
+                    enabled = enabled,
                     singleLine = true,
                     visualTransformation = VisualTransformation.None,
                     interactionSource = interactionSource,
@@ -1216,7 +1208,7 @@ private fun CompactOutlinedTextField(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     container = {
                         OutlinedTextFieldDefaults.Container(
-                            enabled = true,
+                            enabled = enabled,
                             isError = isError,
                             interactionSource = interactionSource,
                             colors = colors,
@@ -1479,13 +1471,82 @@ private fun MorningInstituteSelectorBox(
 }
 
 @Composable
+private fun CompactChamberNameRow(
+    value: String,
+    onValueChange: (String) -> Unit,
+    enabled: Boolean,
+    onOpenChamberList: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = "Chamber Name *",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                enabled = enabled,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    color = if (enabled) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                ),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp, bottom = 4.dp)
+            )
+            HorizontalDivider(
+                thickness = 1.dp,
+                color = if (enabled) {
+                    MaterialTheme.colorScheme.outline
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant
+                }
+            )
+        }
+
+        IconButton(
+            onClick = onOpenChamberList,
+            enabled = enabled,
+            modifier = Modifier.size(38.dp)
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.Assignment,
+                contentDescription = "Open Chamber List",
+                tint = if (enabled) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.size(26.dp)
+            )
+        }
+    }
+}
+
+@Composable
 private fun CompactDialogSelectorBox(
     label: String,
     value: String,
     placeholder: String,
     enabled: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showDropdownArrow: Boolean = false
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -1509,11 +1570,12 @@ private fun CompactDialogSelectorBox(
                 .height(46.dp)
                 .clickable(enabled = enabled, onClick = onClick)
         ) {
-            Box(
+            Row(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(horizontal = 12.dp),
-                contentAlignment = Alignment.CenterStart
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
                     text = value.ifBlank { placeholder },
@@ -1524,8 +1586,16 @@ private fun CompactDialogSelectorBox(
                         MaterialTheme.colorScheme.onSurface
                     },
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
+                if (showDropdownArrow) {
+                    Icon(
+                        imageVector = Icons.Outlined.ArrowDropDown,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
     }
@@ -2035,41 +2105,159 @@ private fun ExistingChambersDialog(
     onCreateNewChamber: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
+    var searchQuery by remember { mutableStateOf("") }
+    val filteredChambers = remember(chambers, searchQuery) {
+        val q = searchQuery.trim()
+        if (q.isEmpty()) {
+            chambers
+        } else {
+            chambers.filter { chamber ->
+                chamber.chamberName?.contains(q, ignoreCase = true) == true ||
+                    chamber.chamberAddress?.contains(q, ignoreCase = true) == true ||
+                    chamber.territoryName?.contains(q, ignoreCase = true) == true
+            }
+        }
+    }
+
+    val maxDialogHeight = with(LocalDensity.current) {
+        (LocalWindowInfo.current.containerSize.height * 0.82f).toDp()
+    }
+
+    Dialog(
         onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = "Existing Chambers",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-        },
-        text = {
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .wrapContentHeight()
+                .heightIn(max = maxDialogHeight),
+            shape = RoundedCornerShape(8.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 2.dp
+        ) {
             Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .wrapContentHeight()
+                    .padding(horizontal = 12.dp, vertical = 12.dp)
             ) {
-                if (chambers.isEmpty()) {
-                    Text(
-                        text = "No existing chambers recorded for this doctor yet.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Text(
+                    text = "Chamber List",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp)
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(4.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Search,
+                            contentDescription = "Search chambers",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            if (searchQuery.isEmpty()) {
+                                Text(
+                                    text = "Search here...",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            BasicTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                    color = MaterialTheme.colorScheme.onSurface
+                                ),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(
+                                onClick = { searchQuery = "" },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "Clear search",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Text(
+                    text = "Count: ${filteredChambers.size}",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp, bottom = 10.dp)
+                )
+
+                if (filteredChambers.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 28.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (chambers.isEmpty()) {
+                                "No existing chambers found for this doctor"
+                            } else {
+                                "No matching chambers"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 } else {
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 280.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            .weight(1f, fill = false),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        items(chambers) { chamber ->
-                            Card(
-                                onClick = { onSelectChamber(chamber) },
+                        items(filteredChambers) { chamber ->
+                            val statusText = chamber.status?.trim()?.uppercase().orEmpty()
+                            val isApproved = statusText == "APPROVED"
+
+                            Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                                ),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                color = MaterialTheme.colorScheme.surface,
+                                tonalElevation = 1.dp,
+                                shadowElevation = 1.dp,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(
                                     modifier = Modifier
@@ -2079,40 +2267,82 @@ private fun ExistingChambersDialog(
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Text(
-                                            text = chamber.chamberName ?: "Chamber #${chamber.chamberId}",
+                                            text = chamber.chamberName?.takeIf { it.isNotBlank() }
+                                                ?: "Chamber #${chamber.chamberId}",
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface,
                                             modifier = Modifier.weight(1f)
                                         )
-                                        Text(
-                                            text = "Add Chamber",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            fontWeight = FontWeight.SemiBold
-                                        )
+                                        if (statusText.isNotBlank()) {
+                                            Surface(
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = if (isApproved) {
+                                                    Color(0xFF1B8A4B).copy(alpha = 0.14f)
+                                                } else {
+                                                    Color(0xFFB26A00).copy(alpha = 0.14f)
+                                                }
+                                            ) {
+                                                Text(
+                                                    text = statusText,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = if (isApproved) {
+                                                        Color(0xFF1B8A4B)
+                                                    } else {
+                                                        Color(0xFFB26A00)
+                                                    },
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
                                     }
+
                                     chamber.chamberAddress?.takeIf { it.isNotBlank() }?.let { addr ->
                                         Text(
-                                            text = addr,
+                                            text = "Address: $addr",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                    val details = listOfNotNull(
-                                        chamber.visitingShift?.takeIf { it.isNotBlank() },
-                                        chamber.chamberCategory?.takeIf { it.isNotBlank() }?.let { "Cat $it" },
-                                        chamber.status?.takeIf { it.isNotBlank() }
-                                    ).joinToString(" • ")
-                                    if (details.isNotBlank()) {
+
+                                    chamber.territoryName?.takeIf { it.isNotBlank() }?.let { territory ->
                                         Text(
-                                            text = details,
+                                            text = "Territory: $territory",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
+                                    }
+
+                                    chamber.visitingShift?.takeIf { it.isNotBlank() }?.let { shift ->
+                                        Text(
+                                            text = "Shift: $shift",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 4.dp),
+                                        horizontalArrangement = Arrangement.End
+                                    ) {
+                                        Button(
+                                            onClick = { onSelectChamber(chamber) },
+                                            shape = RoundedCornerShape(6.dp),
+                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                                            modifier = Modifier.height(32.dp)
+                                        ) {
+                                            Text(
+                                                text = "Add Chamber",
+                                                style = MaterialTheme.typography.labelMedium
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -2120,22 +2350,40 @@ private fun ExistingChambersDialog(
                     }
                 }
 
-                HorizontalDivider()
-                Button(
-                    onClick = onCreateNewChamber,
-                    modifier = Modifier.fillMaxWidth()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Create New Chamber")
+                    Button(
+                        onClick = onCreateNewChamber,
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                    ) {
+                        Text(
+                            text = "Create New Chamber",
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier
+                            .weight(0.75f)
+                            .height(40.dp)
+                    ) {
+                        Text(
+                            text = "Close",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
                 }
             }
-        },
-        confirmButton = {},
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close")
-            }
         }
-    )
+    }
 }
