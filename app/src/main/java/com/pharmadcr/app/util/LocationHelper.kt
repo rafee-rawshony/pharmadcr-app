@@ -15,6 +15,10 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
 import kotlin.coroutines.resume
@@ -32,7 +36,8 @@ data class CapturedLocationInfo(
     val longitude: Double,
     val accuracyMeters: Float?,
     val locationName: String,
-    val timestamp: String
+    val timestamp: String,
+    val isoTimestamp: String = LocationHelper.formatIsoTimestamp()
 )
 
 object LocationHelper {
@@ -65,13 +70,14 @@ object LocationHelper {
     suspend fun getCurrentLocationWithDetails(context: Context): CapturedLocationInfo? {
         val reading = getCurrentLocation(context) ?: return null
         val locationName = reverseGeocodeLocation(context, reading.latitude, reading.longitude)
-        val timestamp = formatCaptureTimestamp()
+        val nowMillis = System.currentTimeMillis()
         return CapturedLocationInfo(
             latitude = reading.latitude,
             longitude = reading.longitude,
             accuracyMeters = reading.accuracyMeters,
             locationName = locationName,
-            timestamp = timestamp
+            timestamp = formatCaptureTimestamp(nowMillis),
+            isoTimestamp = formatIsoTimestamp(nowMillis)
         )
     }
 
@@ -124,9 +130,17 @@ object LocationHelper {
         }
     }
 
-    // Formats GPS capture time as dd-MM-yyyy, hh:mm a (e.g., 19-12-2026, 04:15 AM).
+    // Formats GPS capture time as dd-MM-yyyy, hh:mm a (e.g., 19-12-2026, 04:15 AM) for UI display.
     fun formatCaptureTimestamp(timeMillis: Long = System.currentTimeMillis()): String {
         return SimpleDateFormat("dd-MM-yyyy, hh:mm a", Locale.US).format(Date(timeMillis))
+    }
+
+    // Formats capture time as ISO-8601 with local timezone offset for backend API date parsing.
+    fun formatIsoTimestamp(timeMillis: Long = System.currentTimeMillis()): String {
+        return OffsetDateTime.ofInstant(
+            Instant.ofEpochMilli(timeMillis),
+            ZoneId.systemDefault()
+        ).format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)
     }
 
     // Calculates real-world distance in meters between MPO and chamber GPS pin

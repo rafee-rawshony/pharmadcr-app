@@ -114,6 +114,7 @@ data class CallDoctorUiState(
     val gpsAccuracy: Float? = null,
     val gpsLocationName: String = "",
     val gpsTimestamp: String = "",
+    val gpsIsoTimestamp: String = "",
     val gpsError: String? = null,
     val chamberDistanceMeters: Float? = null,
 
@@ -941,6 +942,7 @@ class CallDoctorViewModel(
                         gpsAccuracy = info.accuracyMeters,
                         gpsLocationName = info.locationName,
                         gpsTimestamp = info.timestamp,
+                        gpsIsoTimestamp = info.isoTimestamp,
                         gpsError = error,
                         chamberDistanceMeters = computeChamberDistance(info.latitude, info.longitude, state.selectedChamber)
                     )
@@ -1169,6 +1171,9 @@ class CallDoctorViewModel(
                         )
                     }
 
+                // Send ISO-8601 timestamp for backend check_in_time parsing while keeping UI gpsTimestamp formatted for display.
+                val isoCheckInTime = state.gpsIsoTimestamp.ifBlank { LocationHelper.formatIsoTimestamp() }
+
                 val fields = linkedMapOf<String, RequestBody>(
                     "doctor_id" to doctor.doctorId.toString().asTextBody(),
                     "chamber_id" to chamber.chamberId.toString().asTextBody(),
@@ -1181,7 +1186,8 @@ class CallDoctorViewModel(
                     "gps_lng" to (state.gpsLng ?: 0.0).toString().asTextBody(),
                     "gps_location_name" to state.gpsLocationName.asTextBody(),
                     "gps_accuracy" to (state.gpsAccuracy ?: 0f).toString().asTextBody(),
-                    "gps_timestamp" to state.gpsTimestamp.asTextBody()
+                    "check_in_time" to isoCheckInTime.asTextBody(),
+                    "gps_timestamp" to isoCheckInTime.asTextBody()
                 )
                 if (primaryPrescriptionItems.isNotEmpty()) {
                     fields["prescription_items"] = gson.toJson(primaryPrescriptionItems).asTextBody()
