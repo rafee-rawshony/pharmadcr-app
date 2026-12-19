@@ -1,10 +1,13 @@
 package com.pharmadcr.app.ui.visits
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -50,6 +53,7 @@ import androidx.compose.material.icons.outlined.GpsFixed
 import androidx.compose.material.icons.outlined.HourglassTop
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Warning
@@ -85,6 +89,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -109,15 +114,18 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import com.pharmadcr.app.data.remote.dto.DoctorChamberDto
 import com.pharmadcr.app.data.remote.dto.DoctorSearchItemDto
+import com.pharmadcr.app.data.remote.dto.MpoCallItemDto
 import com.pharmadcr.app.ui.camera.InAppCameraScreen
 import com.pharmadcr.app.ui.components.SearchableMultiSelectDialog
 import com.pharmadcr.app.ui.components.SearchableSingleSelectDialog
 import com.pharmadcr.app.ui.components.ZoomableImageDialog
 import com.pharmadcr.app.ui.doctors.CreateDoctorDefaults
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
+import java.util.UUID
 import kotlin.math.roundToInt
 
 private sealed interface CallPicker {
@@ -149,6 +157,24 @@ fun CallDoctorScreen(
     var zoomPreviewPath by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+
+    val pickRxGalleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            coroutineScope.launch {
+                val cachedPath = copyUriToCacheFile(context, uri)
+                if (!cachedPath.isNullOrBlank()) {
+                    viewModel.onRxPhotoCaptured(cachedPath)
+                } else {
+                    viewModel.setRxGalleryImportError(
+                        "Unable to load selected image from gallery. Please try another photo."
+                    )
+                }
+            }
+        }
+    }
 
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -313,9 +339,14 @@ fun CallDoctorScreen(
                     CallScreenMode.CAPTURE_RX -> CaptureRxTabContent(
                         uiState = uiState,
                         scrollState = rxScrollState,
-                        onOpenDoctorSearch = viewModel::openDoctorSearchDialog,
-                        onSelectChamber = viewModel::onRxChamberSelected,
+                        onOpenTodayCallPicker = viewModel::openTodayCallPickerDialog,
+                        onRefreshTodayCalls = viewModel::loadTodayCalls,
                         onTakeRxPhoto = { activeCameraTarget = "RX_CAPTURE" },
+                        onPickRxFromGallery = {
+                            pickRxGalleryLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
                         onPreviewPhoto = { path -> zoomPreviewPath = "Prescription Preview" to path },
                         onDeleteRxPhoto = viewModel::deleteRxPhoto,
                         onAddMedicineToPhoto = { photoId ->
@@ -330,7 +361,7 @@ fun CallDoctorScreen(
             }
         }
 
-        // --- Approved Doctor Search Dialog ---
+        // --- Approved Doctor Search Dialog (Doctor Call Tab) ---
         if (uiState.showDoctorSearchDialog) {
             ApprovedDoctorSearchDialog(
                 query = uiState.searchQuery,
@@ -340,6 +371,20 @@ fun CallDoctorScreen(
                 results = uiState.searchResults,
                 onSelectDoctor = viewModel::selectDoctor,
                 onDismiss = viewModel::closeDoctorSearchDialog
+            )
+        }
+
+        // --- Today's Called Doctor Picker Dialog (Capture Rx Tab) ---
+        if (uiState.showTodayCallPickerDialog) {
+            TodayCalledDoctorPickerDialog(
+                query = uiState.todayCallSearchQuery,
+                onQueryChange = viewModel::onTodayCallSearchQueryChange,
+                isLoading = uiState.isLoadingTodayCalls,
+                errorMessage = uiState.todayCallsError,
+                calls = uiState.todayCalls,
+                onRefresh = viewModel::loadTodayCalls,
+                onSelectCall = viewModel::selectTodayCall,
+                onDismiss = viewModel::closeTodayCallPickerDialog
             )
         }
 
@@ -977,9 +1022,10 @@ private fun DoctorCallTabContent(
 private fun CaptureRxTabContent(
     uiState: CallDoctorUiState,
     scrollState: androidx.compose.foundation.ScrollState,
-    onOpenDoctorSearch: () -> Unit,
-    onSelectChamber: (DoctorChamberDto?) -> Unit,
+    onOpenTodayCallPicker: () -> Unit,
+    onRefreshTodayCalls: () -> Unit,
     onTakeRxPhoto: () -> Unit,
+    onPickRxFromGallery: () -> Unit,
     onPreviewPhoto: (String) -> Unit,
     onDeleteRxPhoto: (String) -> Unit,
     onAddMedicineToPhoto: (String) -> Unit,
@@ -1042,68 +1088,108 @@ private fun CaptureRxTabContent(
             }
         }
 
-        // Section 1: Select Doctor * (+ Optional Chamber)
-        CompactSectionContainer(title = "Select Doctor *") {
-            CompactSelectorBox(
-                label = "Select Doctor *",
-                value = uiState.rxSelectedDoctor?.let(::formatDoctorDisplayName).orEmpty(),
-                placeholder = "Search Approved Doctor",
-                enabled = !uiState.isSubmittingRx,
-                trailingIcon = Icons.Outlined.Search,
-                onClick = onOpenDoctorSearch
-            )
+        // Section 1: Today's Called Doctor * (Call-First linkage, no GPS required)
+        CompactSectionContainer(title = "Today's Called Doctor *") {
+            if (uiState.isLoadingTodayCalls) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
 
-            if (uiState.rxSelectedDoctor == null) {
-                Text(
-                    text = "You can capture and tag prescriptions below first, then select a doctor before submitting.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                val doc = uiState.rxSelectedDoctor
-                SelectedDoctorSummaryBox(doctor = doc)
-
-                val chambers = doc.chambers.orEmpty()
-                if (chambers.isNotEmpty()) {
-                    val noneOption = "None (Optional)"
-                    val chamberLabels = listOf(noneOption) + chambers.map { c ->
-                        val cName = c.chamberName?.takeIf { it.isNotBlank() } ?: "Chamber #${c.chamberId}"
-                        val statusTag = if (c.status.equals("APPROVED", ignoreCase = true)) "" else " (Pending)"
-                        "$cName$statusTag"
-                    }
-                    val selectedLabel = uiState.rxSelectedChamber?.let { c ->
-                        val cName = c.chamberName?.takeIf { it.isNotBlank() } ?: "Chamber #${c.chamberId}"
-                        val statusTag = if (c.status.equals("APPROVED", ignoreCase = true)) "" else " (Pending)"
-                        "$cName$statusTag"
-                    } ?: ""
-
-                    CompactInlineDropdown(
-                        label = "Chamber (Optional)",
-                        selectedValue = selectedLabel,
-                        options = chamberLabels,
-                        placeholder = "Select Chamber (Optional)",
-                        enabled = !uiState.isSubmittingRx,
-                        onOptionSelected = { picked ->
-                            if (picked == noneOption) {
-                                onSelectChamber(null)
-                            } else {
-                                val index = chamberLabels.indexOf(picked) - 1
-                                onSelectChamber(chambers.getOrNull(index))
-                            }
+            uiState.todayCallsError?.let { error ->
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = error,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = onRefreshTodayCalls) {
+                            Text("Retry")
                         }
+                    }
+                }
+            }
+
+            if (!uiState.isLoadingTodayCalls && uiState.todayCalls.isEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = Color(0xFFFFF8E1),
+                    border = BorderStroke(1.dp, Color(0xFFF57C00).copy(alpha = 0.7f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Info,
+                                contentDescription = null,
+                                tint = Color(0xFFE65100),
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Call a doctor first before submitting post-call Rx.",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                color = Color(0xFFE65100)
+                            )
+                        }
+                        TextButton(
+                            onClick = onRefreshTodayCalls,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                        ) {
+                            Text("Refresh", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            } else {
+                CompactSelectorBox(
+                    label = "Select Today's Called Doctor *",
+                    value = uiState.rxSelectedCall?.let(::formatTodayCallDoctorName).orEmpty(),
+                    placeholder = "Select Doctor from Today's Calls (${uiState.todayCalls.size})",
+                    enabled = !uiState.isSubmittingRx,
+                    trailingIcon = Icons.Outlined.ArrowDropDown,
+                    onClick = onOpenTodayCallPicker
+                )
+
+                val selectedCall = uiState.rxSelectedCall
+                if (selectedCall == null) {
+                    Text(
+                        text = "Select one of today's called doctors to link your Rx photo(s) to that visit.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                } else {
+                    SelectedTodayCallSummaryBox(call = selectedCall)
                 }
             }
         }
 
-        // Section 2: Prescription Photo * & Notes (per-photo medicine tagging always enabled)
+        // Section 2: Prescription Photo * & Notes (Camera + Gallery + Mandatory Min-1 Medicine)
         CompactSectionContainer(title = "Prescription Photo * & Notes") {
             CapturedRxPhotoListField(
                 label = "Prescription Photo *",
-                buttonText = "Take Prescription Photo",
+                buttonText = "Take Photo",
                 photos = uiState.rxPhotos,
                 enabled = !uiState.isSubmittingRx,
                 onTakePhotoClick = onTakeRxPhoto,
+                onPickFromGalleryClick = onPickRxFromGallery,
                 onPreviewPhoto = onPreviewPhoto,
                 onDeletePhoto = onDeleteRxPhoto,
                 onAddMedicineClick = onAddMedicineToPhoto,
@@ -1178,6 +1264,349 @@ private fun CaptureRxTabContent(
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectedTodayCallSummaryBox(call: MpoCallItemDto) {
+    val displayName = formatTodayCallDoctorName(call)
+    val chamberName = call.chamberName?.takeIf { it.isNotBlank() }
+        ?: call.chamberId?.let { "Chamber #$it" }
+        ?: "Chamber"
+    val shiftAndTime = listOfNotNull(
+        call.visitShift?.takeIf { it.isNotBlank() },
+        call.visitTime?.takeIf { it.isNotBlank() }
+    ).joinToString(" • ")
+
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = displayName,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                BadgePill(
+                    text = "Rx: ${call.effectiveRxCount}",
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+            }
+            Text(
+                text = chamberName,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (shiftAndTime.isNotBlank()) {
+                Text(
+                    text = shiftAndTime,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TodayCalledDoctorPickerDialog(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    isLoading: Boolean,
+    errorMessage: String?,
+    calls: List<MpoCallItemDto>,
+    onRefresh: () -> Unit,
+    onSelectCall: (MpoCallItemDto) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val maxDialogHeight = with(LocalDensity.current) {
+        (LocalWindowInfo.current.containerSize.height * 0.82f).toDp()
+    }
+    val trimmed = query.trim()
+    val filteredCalls = remember(calls, trimmed) {
+        if (trimmed.isEmpty()) {
+            calls
+        } else {
+            calls.filter { call ->
+                formatTodayCallDoctorName(call).contains(trimmed, ignoreCase = true) ||
+                    call.chamberName?.contains(trimmed, ignoreCase = true) == true ||
+                    call.visitShift?.contains(trimmed, ignoreCase = true) == true ||
+                    call.visitTime?.contains(trimmed, ignoreCase = true) == true
+            }
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .wrapContentHeight()
+                .heightIn(max = maxDialogHeight),
+            shape = RoundedCornerShape(8.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 2.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .wrapContentHeight()
+                    .padding(12.dp)
+            ) {
+                Text(
+                    text = "Select Today's Called Doctor",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp)
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(4.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Search,
+                            contentDescription = "Search",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            if (query.isEmpty()) {
+                                Text(
+                                    text = "Filter by doctor, chamber, or shift...",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            BasicTextField(
+                                value = query,
+                                onValueChange = onQueryChange,
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                    color = MaterialTheme.colorScheme.onSurface
+                                ),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        if (query.isNotEmpty()) {
+                            IconButton(
+                                onClick = { onQueryChange("") },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "Clear",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Text(
+                    text = "Today's Calls : ${filteredCalls.size}",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp, bottom = 10.dp)
+                )
+
+                when {
+                    isLoading && calls.isEmpty() -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 28.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator()
+                        }
+                    }
+
+                    !errorMessage.isNullOrBlank() && calls.isEmpty() -> {
+                        Text(
+                            text = errorMessage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 20.dp)
+                        )
+                    }
+
+                    calls.isEmpty() -> {
+                        Text(
+                            text = "Call a doctor first before submitting post-call Rx.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 24.dp, horizontal = 12.dp)
+                        )
+                    }
+
+                    filteredCalls.isEmpty() -> {
+                        Text(
+                            text = "No matching calls found",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 24.dp, horizontal = 12.dp)
+                        )
+                    }
+
+                    else -> {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f, fill = false),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(vertical = 2.dp)
+                        ) {
+                            items(
+                                items = filteredCalls,
+                                key = { call ->
+                                    call.visitId ?: "${call.doctorId}_${call.chamberId}_${call.visitTime}"
+                                }
+                            ) { call ->
+                                val displayName = formatTodayCallDoctorName(call)
+                                val chamberName = call.chamberName?.takeIf { it.isNotBlank() }
+                                    ?: call.chamberId?.let { "Chamber #$it" }
+                                    ?: "Chamber"
+                                val shiftAndTime = listOfNotNull(
+                                    call.visitShift?.takeIf { it.isNotBlank() },
+                                    call.visitTime?.takeIf { it.isNotBlank() }
+                                ).joinToString(" • ")
+
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onSelectCall(call) }
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = displayName,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            BadgePill(
+                                                text = "Rx: ${call.effectiveRxCount}",
+                                                containerColor = if (call.effectiveRxCount > 0) {
+                                                    MaterialTheme.colorScheme.secondaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.surfaceVariant
+                                                },
+                                                contentColor = if (call.effectiveRxCount > 0) {
+                                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                }
+                                            )
+                                        }
+                                        Text(
+                                            text = chamberName,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        if (shiftAndTime.isNotBlank()) {
+                                            Text(
+                                                text = shiftAndTime,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onRefresh) {
+                        Text("Refresh")
+                    }
+                    Button(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.height(38.dp)
+                    ) {
+                        Text(
+                            text = "Close",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
             }
         }
     }
@@ -2472,7 +2901,7 @@ private fun CompactGpsStatusBlock(
     }
 }
 
-// Per-photo Rx list: each captured prescription keeps its own tagged medicines attached to that photo.
+// Per-photo Rx list: each prescription requires at least 1 tagged medicine before submission.
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CapturedRxPhotoListField(
@@ -2481,11 +2910,14 @@ private fun CapturedRxPhotoListField(
     photos: List<CapturedRxPhoto>,
     enabled: Boolean,
     onTakePhotoClick: () -> Unit,
+    onPickFromGalleryClick: (() -> Unit)? = null,
     onPreviewPhoto: (String) -> Unit,
     onDeletePhoto: (String) -> Unit,
     onAddMedicineClick: (String) -> Unit,
     onRemoveMedicine: (String, Int) -> Unit
 ) {
+    val hasUntaggedPhoto = photos.any { it.taggedProducts.isEmpty() }
+
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -2496,38 +2928,106 @@ private fun CapturedRxPhotoListField(
             color = MaterialTheme.colorScheme.primary
         )
 
-        Button(
-            onClick = onTakePhotoClick,
-            enabled = enabled,
-            shape = RoundedCornerShape(4.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(44.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.PhotoCamera,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp)
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = buttonText,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+        if (onPickFromGalleryClick != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = onTakePhotoClick,
+                    enabled = enabled,
+                    shape = RoundedCornerShape(4.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.PhotoCamera,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = buttonText,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onPickFromGalleryClick,
+                    enabled = enabled,
+                    shape = RoundedCornerShape(4.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.PhotoLibrary,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Pick from Gallery",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        } else {
+            Button(
+                onClick = onTakePhotoClick,
+                enabled = enabled,
+                shape = RoundedCornerShape(4.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.PhotoCamera,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = buttonText,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
 
         photos.forEachIndexed { index, photo ->
+            val missingMedicine = photo.taggedProducts.isEmpty()
             Surface(
                 shape = RoundedCornerShape(6.dp),
                 color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (missingMedicine) {
+                        MaterialTheme.colorScheme.error.copy(alpha = 0.7f)
+                    } else {
+                        MaterialTheme.colorScheme.outlineVariant
+                    }
+                ),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -2603,11 +3103,12 @@ private fun CapturedRxPhotoListField(
                                 )
                             }
 
-                            if (photo.taggedProducts.isEmpty()) {
+                            if (missingMedicine) {
                                 Text(
-                                    text = "No medicines tagged (optional)",
+                                    text = "Tag at least 1 medicine *",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.error
                                 )
                             }
                         }
@@ -2664,6 +3165,15 @@ private fun CapturedRxPhotoListField(
                     }
                 }
             }
+        }
+
+        if (hasUntaggedPhoto) {
+            Text(
+                text = "Please tag at least 1 medicine for every prescription photo.",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.error
+            )
         }
     }
 }
@@ -2849,4 +3359,31 @@ private fun formatDoctorDisplayName(doctor: DoctorSearchItemDto): String {
         raw.startsWith("DR.") -> raw
         else -> "DR. $raw"
     }
+}
+
+private fun formatTodayCallDoctorName(call: MpoCallItemDto): String {
+    val raw = call.doctorName.orEmpty().trim().uppercase()
+    return when {
+        raw.isEmpty() -> "DR."
+        raw.startsWith("DR.") -> raw
+        else -> "DR. $raw"
+    }
+}
+
+private suspend fun copyUriToCacheFile(context: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
+    runCatching {
+        val outFile = File(context.cacheDir, "rx_gallery_${UUID.randomUUID()}.jpg")
+        val copied = context.contentResolver.openInputStream(uri)?.use { input ->
+            outFile.outputStream().use { output ->
+                input.copyTo(output)
+            }
+            true
+        } ?: false
+        if (copied && outFile.exists() && outFile.length() > 0L) {
+            outFile.absolutePath
+        } else {
+            runCatching { outFile.delete() }
+            null
+        }
+    }.getOrNull()
 }

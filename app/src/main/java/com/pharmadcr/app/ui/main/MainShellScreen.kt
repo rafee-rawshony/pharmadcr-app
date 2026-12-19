@@ -159,7 +159,10 @@ fun MainShellScreen(
         )
         CallDoctorScreen(
             viewModel = callViewModel,
-            onBackClick = { showCallDoctor = false },
+            onBackClick = {
+                showCallDoctor = false
+                homeViewModel.loadTodayCalls()
+            },
             onCallSubmitted = { message ->
                 showCallDoctor = false
                 homeViewModel.loadTodayCalls()
@@ -627,18 +630,44 @@ private fun TodayCallCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                call.visitShift?.takeIf { it.isNotBlank() }?.let { shift ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val rxCount = call.effectiveRxCount
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.primaryContainer
+                        color = if (rxCount > 0) {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant
+                        }
                     ) {
                         Text(
-                            text = shift,
+                            text = "Rx: $rxCount",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            color = if (rxCount > 0) {
+                                MaterialTheme.colorScheme.onSecondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
+                    }
+                    call.visitShift?.takeIf { it.isNotBlank() }?.let { shift ->
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Text(
+                                text = shift,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
                     }
                 }
             }

@@ -9,6 +9,7 @@ data class PrescriptionSyncRequest(
 data class PrescriptionPayloadDto(
     @SerializedName("prescription_id") val prescriptionId: String,
     @SerializedName("doctor_id") val doctorId: Int,
+    @SerializedName("visit_id") val visitId: String? = null,
     @SerializedName("capture_date") val captureDate: String,
     @SerializedName("image_url") val imageUrl: String,
     @SerializedName("latitude") val latitude: Double? = null,

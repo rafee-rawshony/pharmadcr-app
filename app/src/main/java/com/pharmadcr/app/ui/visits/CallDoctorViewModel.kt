@@ -10,6 +10,7 @@ import com.pharmadcr.app.data.remote.PharmaDcrApi
 import com.pharmadcr.app.data.remote.dto.ApiErrorResponse
 import com.pharmadcr.app.data.remote.dto.DoctorChamberDto
 import com.pharmadcr.app.data.remote.dto.DoctorSearchItemDto
+import com.pharmadcr.app.data.remote.dto.MpoCallItemDto
 import com.pharmadcr.app.data.remote.dto.PrescriptionPayloadDto
 import com.pharmadcr.app.data.remote.dto.PrescriptionProductItemDto
 import com.pharmadcr.app.data.remote.dto.PrescriptionSyncRequest
@@ -126,9 +127,13 @@ data class CallDoctorUiState(
     val submitError: String? = null,
     val submitSuccessMessage: String? = null,
 
-    // Tab 2: Post-Call Capture Rx state
-    val rxSelectedDoctor: DoctorSearchItemDto? = null,
-    val rxSelectedChamber: DoctorChamberDto? = null,
+    // Tab 2: Post-Call Capture Rx state (linked to Today's Called Doctors, no GPS required)
+    val todayCalls: List<MpoCallItemDto> = emptyList(),
+    val isLoadingTodayCalls: Boolean = false,
+    val todayCallsError: String? = null,
+    val showTodayCallPickerDialog: Boolean = false,
+    val todayCallSearchQuery: String = "",
+    val rxSelectedCall: MpoCallItemDto? = null,
     val rxPhotos: List<CapturedRxPhoto> = emptyList(),
     val rxNotes: String = "",
     val isSubmittingRx: Boolean = false,
@@ -165,7 +170,13 @@ data class CallDoctorUiState(
     val isWithinChamberRange: Boolean
         get() = chamberDistanceMeters == null || chamberDistanceMeters <= 50f
 
-    // Enforce approved chamber, <= 50m GPS accuracy, <= 50m chamber geofence (when pin exists), shift, and >= 1 Rx photo.
+    val allCallRxTagged: Boolean
+        get() = prescriptionPhotos.isNotEmpty() && prescriptionPhotos.all { it.taggedProducts.isNotEmpty() }
+
+    val allCaptureRxTagged: Boolean
+        get() = rxPhotos.isNotEmpty() && rxPhotos.all { it.taggedProducts.isNotEmpty() }
+
+    // Enforce approved chamber, <= 50m GPS accuracy, <= 50m chamber geofence (when pin exists), shift, and >= 1 tagged Rx photo.
     val canSubmitCall: Boolean
         get() {
             val chamberApproved = selectedChamber?.status?.equals("APPROVED", ignoreCase = true) == true
@@ -176,7 +187,7 @@ data class CallDoctorUiState(
                 visitShift.isNotBlank() &&
                 isGpsAcceptable &&
                 isWithinChamberRange &&
-                prescriptionPhotos.isNotEmpty()
+                allCallRxTagged
         }
 
     // Synced with backend rules: mandatory Chamber Phone (7–15 digits, 11 if starting with 01) & 3 distinct Target Brands.
@@ -203,9 +214,12 @@ data class CallDoctorUiState(
                 !f.nameplatePhotoPath.isNullOrBlank()
         }
 
-    // Doctor selection is checked on tap of Submit Rx so users can capture & tag Rx photos first.
+    // Capture Rx requires at least 1 today's call selected and >= 1 medicine tagged per Rx photo.
     val canSubmitRx: Boolean
-        get() = !isSubmittingRx && rxPhotos.isNotEmpty()
+        get() = !isSubmittingRx &&
+            todayCalls.isNotEmpty() &&
+            rxSelectedCall != null &&
+            allCaptureRxTagged
 
     companion object {
         val CALL_SHIFTS = listOf("Morning", "Evening")
@@ -240,6 +254,7 @@ class CallDoctorViewModel(
 
     init {
         loadMasterReference()
+        loadTodayCalls()
     }
 
     fun onModeSelected(mode: CallScreenMode) {
@@ -249,6 +264,9 @@ class CallDoctorViewModel(
                 submitError = null,
                 rxSubmitError = null
             )
+        }
+        if (mode == CallScreenMode.CAPTURE_RX) {
+            loadTodayCalls()
         }
     }
 
@@ -399,24 +417,6 @@ class CallDoctorViewModel(
     }
 
     fun selectDoctor(doctor: DoctorSearchItemDto) {
-        if (_uiState.value.selectedMode == CallScreenMode.CAPTURE_RX) {
-            val approvedChambers = doctor.chambers.orEmpty().filter {
-                it.status.equals("APPROVED", ignoreCase = true)
-            }
-            val autoChamber = if (approvedChambers.size == 1) approvedChambers.first() else null
-            _uiState.update {
-                it.copy(
-                    rxSelectedDoctor = doctor,
-                    rxSelectedChamber = autoChamber,
-                    searchQuery = "",
-                    showDoctorSearchDialog = false,
-                    rxSubmitError = null,
-                    rxSubmitSuccessMessage = null
-                )
-            }
-            return
-        }
-
         val doctorChambers = doctor.chambers.orEmpty()
         // Auto-select only if there is a single APPROVED chamber; pending chambers stay disabled until Manager approval.
         val approvedChambers = doctorChambers.filter { it.status.equals("APPROVED", ignoreCase = true) }
@@ -979,7 +979,10 @@ class CallDoctorViewModel(
             runCatching { File(target.filePath).delete() }
         }
         _uiState.update { state ->
-            state.copy(prescriptionPhotos = state.prescriptionPhotos.filterNot { it.id == photoId })
+            state.copy(
+                prescriptionPhotos = state.prescriptionPhotos.filterNot { it.id == photoId },
+                submitError = null
+            )
         }
     }
 
@@ -1004,7 +1007,7 @@ class CallDoctorViewModel(
                     photo
                 }
             }
-            state.copy(prescriptionPhotos = updated)
+            state.copy(prescriptionPhotos = updated, submitError = null)
         }
     }
 
@@ -1021,10 +1024,87 @@ class CallDoctorViewModel(
         }
     }
 
-    // --- Tab 2: Post-Call Capture Rx ---
+    // --- Tab 2: Post-Call Capture Rx (Today's Called Doctors + Camera/Gallery, No GPS Check) ---
 
-    fun onRxChamberSelected(chamber: DoctorChamberDto?) {
-        _uiState.update { it.copy(rxSelectedChamber = chamber) }
+    fun loadTodayCalls() {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isLoadingTodayCalls = it.todayCalls.isEmpty(),
+                    todayCallsError = null
+                )
+            }
+            try {
+                val response = api.getMpoCalls(todayOnly = true)
+                val body = response.body()
+                if (response.isSuccessful && body != null) {
+                    val calls = body.effectiveVisits
+                    _uiState.update { state ->
+                        val updatedSelection = state.rxSelectedCall?.let { prev ->
+                            calls.firstOrNull {
+                                (prev.visitId != null && it.visitId == prev.visitId) ||
+                                    (it.doctorId == prev.doctorId && it.chamberId == prev.chamberId)
+                            }
+                        }
+                        state.copy(
+                            todayCalls = calls,
+                            isLoadingTodayCalls = false,
+                            todayCallsError = null,
+                            rxSelectedCall = updatedSelection
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            isLoadingTodayCalls = false,
+                            todayCallsError = body?.message ?: "Failed to load today's calls (${response.code()})."
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isLoadingTodayCalls = false,
+                        todayCallsError = e.message ?: "Unable to load today's calls."
+                    )
+                }
+            }
+        }
+    }
+
+    fun openTodayCallPickerDialog() {
+        _uiState.update {
+            it.copy(
+                showTodayCallPickerDialog = true,
+                todayCallSearchQuery = "",
+                todayCallsError = null
+            )
+        }
+        loadTodayCalls()
+    }
+
+    fun closeTodayCallPickerDialog() {
+        _uiState.update { it.copy(showTodayCallPickerDialog = false) }
+    }
+
+    fun onTodayCallSearchQueryChange(query: String) {
+        _uiState.update { it.copy(todayCallSearchQuery = query) }
+    }
+
+    fun selectTodayCall(call: MpoCallItemDto) {
+        _uiState.update {
+            it.copy(
+                rxSelectedCall = call,
+                showTodayCallPickerDialog = false,
+                todayCallSearchQuery = "",
+                rxSubmitError = null,
+                rxSubmitSuccessMessage = null
+            )
+        }
+    }
+
+    fun setRxGalleryImportError(message: String) {
+        _uiState.update { it.copy(rxSubmitError = message) }
     }
 
     fun onRxPhotoCaptured(newPath: String) {
@@ -1047,11 +1127,14 @@ class CallDoctorViewModel(
             runCatching { File(target.filePath).delete() }
         }
         _uiState.update { state ->
-            state.copy(rxPhotos = state.rxPhotos.filterNot { it.id == photoId })
+            state.copy(
+                rxPhotos = state.rxPhotos.filterNot { it.id == photoId },
+                rxSubmitError = null
+            )
         }
     }
 
-    // Per-photo medicine tagging for Capture Rx photos (works before or after selecting a doctor).
+    // Per-photo medicine tagging for Capture Rx photos.
     fun rxPhotoMedicineSelectItems(photoId: String): List<SearchableSelectItem> {
         val taggedIds = _uiState.value.rxPhotos
             .firstOrNull { it.id == photoId }
@@ -1072,7 +1155,7 @@ class CallDoctorViewModel(
                     photo
                 }
             }
-            state.copy(rxPhotos = updated)
+            state.copy(rxPhotos = updated, rxSubmitError = null)
         }
     }
 
@@ -1118,6 +1201,12 @@ class CallDoctorViewModel(
                 it.copy(
                     submitError = "Outside chamber range (${chamberDistance.toInt()}m away) — move within 50m to submit"
                 )
+            }
+            return
+        }
+        if (state.prescriptionPhotos.isNotEmpty() && state.prescriptionPhotos.any { it.taggedProducts.isEmpty() }) {
+            _uiState.update {
+                it.copy(submitError = "Please tag at least 1 medicine for every prescription photo.")
             }
             return
         }
@@ -1221,6 +1310,7 @@ class CallDoctorViewModel(
                                 ?: "Doctor call submitted successfully."
                         )
                     }
+                    loadTodayCalls()
                 } else {
                     val errMsg = body?.message ?: parseError(
                         response.errorBody()?.string(),
@@ -1243,18 +1333,33 @@ class CallDoctorViewModel(
         }
     }
 
-    // --- Submit Post-Call Rx (Capture Rx Tab) ---
+    // --- Submit Post-Call Rx (Capture Rx Tab: Call-First, No GPS Check) ---
 
     fun submitRx() {
         val state = _uiState.value
         if (state.isSubmittingRx) return
-        if (state.rxPhotos.isEmpty()) {
-            _uiState.update { it.copy(rxSubmitError = "Please capture at least 1 prescription photo.") }
+        if (state.todayCalls.isEmpty()) {
+            _uiState.update { it.copy(rxSubmitError = "Call a doctor first before submitting post-call Rx.") }
             return
         }
-        val doctor = state.rxSelectedDoctor
-        if (doctor == null) {
+        if (state.rxPhotos.isEmpty()) {
+            _uiState.update { it.copy(rxSubmitError = "Please capture or pick at least 1 prescription photo.") }
+            return
+        }
+        if (state.rxPhotos.any { it.taggedProducts.isEmpty() }) {
+            _uiState.update {
+                it.copy(rxSubmitError = "Please tag at least 1 medicine for every prescription photo.")
+            }
+            return
+        }
+        val selectedCall = state.rxSelectedCall
+        if (selectedCall == null) {
             _uiState.update { it.copy(rxSubmitError = "Please select a doctor before submitting") }
+            return
+        }
+        val doctorId = selectedCall.doctorId ?: 0
+        if (doctorId <= 0) {
+            _uiState.update { it.copy(rxSubmitError = "Selected call is missing doctor details.") }
             return
         }
 
@@ -1270,8 +1375,9 @@ class CallDoctorViewModel(
             val compressedTempFiles = mutableListOf<File>()
             try {
                 val captureDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                val visitId = selectedCall.visitId?.takeIf { it.isNotBlank() }
                 val remarks = buildList {
-                    state.rxSelectedChamber?.chamberName?.takeIf { it.isNotBlank() }?.let {
+                    selectedCall.chamberName?.takeIf { it.isNotBlank() }?.let {
                         add("Chamber: $it")
                     }
                     state.rxNotes.trim().takeIf { it.isNotEmpty() }?.let { add(it) }
@@ -1284,7 +1390,7 @@ class CallDoctorViewModel(
                         _uiState.update {
                             it.copy(
                                 isSubmittingRx = false,
-                                rxSubmitError = "A captured prescription photo is missing. Please retake."
+                                rxSubmitError = "A selected prescription photo is missing. Please add it again."
                             )
                         }
                         return@launch
@@ -1317,13 +1423,15 @@ class CallDoctorViewModel(
                         .distinctBy { it.productId }
                         .map { PrescriptionProductItemDto(productId = it.productId) }
 
+                    // Post-call Capture Rx intentionally omits GPS verification & coordinates.
                     payloads += PrescriptionPayloadDto(
                         prescriptionId = UUID.randomUUID().toString(),
-                        doctorId = doctor.doctorId,
+                        doctorId = doctorId,
+                        visitId = visitId,
                         captureDate = captureDate,
                         imageUrl = uploadBody.imageUrl,
-                        latitude = state.gpsLat,
-                        longitude = state.gpsLng,
+                        latitude = null,
+                        longitude = null,
                         remarks = remarks,
                         items = photoItems
                     )
@@ -1333,18 +1441,19 @@ class CallDoctorViewModel(
                 val syncBody = syncResp.body()
                 if (syncResp.isSuccessful && syncBody?.success == true) {
                     state.rxPhotos.forEach { photo -> runCatching { File(photo.filePath).delete() } }
+                    val doctorLabel = selectedCall.doctorName?.takeIf { it.isNotBlank() } ?: "Doctor"
                     val msg = syncBody.message?.takeIf { it.isNotBlank() }
-                        ?: "Prescription captured for ${doctor.fullName ?: "Doctor"}."
+                        ?: "Prescription captured for $doctorLabel."
                     _uiState.update {
                         it.copy(
                             isSubmittingRx = false,
-                            rxSelectedDoctor = null,
-                            rxSelectedChamber = null,
+                            rxSelectedCall = null,
                             rxPhotos = emptyList(),
                             rxNotes = "",
                             rxSubmitSuccessMessage = msg
                         )
                     }
+                    loadTodayCalls()
                 } else {
                     val errMsg = syncBody?.message ?: parseError(
                         syncResp.errorBody()?.string(),

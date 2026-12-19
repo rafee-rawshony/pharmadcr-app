@@ -290,11 +290,20 @@ data class MpoCallItemDto(
     val checkInLng: Double? = null,
     @SerializedName(value = "prescription_photo_url", alternate = ["prescription_url", "prescription_image_url", "PRESCRIPTION_PHOTO_URL"])
     val prescriptionPhotoUrl: String? = null,
+    @SerializedName(value = "rx_count", alternate = ["prescription_count", "prescriptions_count", "RX_COUNT"])
+    val rxCount: Int? = null,
+    @SerializedName(value = "prescriptions", alternate = ["rx_items", "PRESCRIPTIONS"])
+    val prescriptions: List<JsonElement>? = null,
     @SerializedName(value = "remarks", alternate = ["notes", "REMARKS"])
     val remarks: String? = null,
     @SerializedName(value = "status", alternate = ["STATUS"])
     val status: String? = null
-)
+) {
+    val effectiveRxCount: Int
+        get() = rxCount
+            ?: prescriptions?.size
+            ?: if (!prescriptionPhotoUrl.isNullOrBlank()) 1 else 0
+}
 
 // --- Tolerant Gson Deserializers ---
 
