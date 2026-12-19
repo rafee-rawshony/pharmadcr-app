@@ -86,6 +86,7 @@ data class CreateDoctorUiState(
     val showDuplicateDialog: Boolean = false,
     val duplicateResults: List<DoctorSearchItemDto> = emptyList(),
     val duplicateSearchError: String? = null,
+    val duplicateInlineError: String? = null,
     val isLiveSearchMode: Boolean = false,
     val liveSearchQuery: String = "",
     val existingDoctorId: Int? = null,
@@ -247,10 +248,11 @@ class CreateDoctorViewModel(
         }
         val formatted = "DR. $body"
         _uiState.update { state ->
-            // Editing identity fields invalidates any prior duplicate check to prevent stale submissions.
+            // Editing Name invalidates prior duplicate check so stale submissions are prevented.
             state.copy(
                 fullName = formatted,
                 duplicateChecked = false,
+                duplicateInlineError = null,
                 isChamberUnlocked = state.existingDoctorId != null
             )
         }
@@ -266,12 +268,11 @@ class CreateDoctorViewModel(
         } else {
             null
         }
+        // Editing BMDC Code does not reset duplicateChecked because duplicate search relies on Name + Phone.
         _uiState.update { state ->
             state.copy(
                 bmdcCode = normalized,
-                bmdcError = error,
-                duplicateChecked = false,
-                isChamberUnlocked = state.existingDoctorId != null
+                bmdcError = error
             )
         }
     }
@@ -286,10 +287,12 @@ class CreateDoctorViewModel(
             null
         }
         _uiState.update { state ->
+            // Editing Phone invalidates prior duplicate check so stale submissions are prevented.
             state.copy(
                 phoneNumber = digits,
                 phoneError = error,
                 duplicateChecked = false,
+                duplicateInlineError = null,
                 isChamberUnlocked = state.existingDoctorId != null
             )
         }
@@ -623,15 +626,20 @@ class CreateDoctorViewModel(
         }
     }
 
+    // Duplicate check relies on Name similarity (Priority 1) + Phone (Priority 2), ignores BMDC,
+    // and locks Personal/Qualification fields when an existing doctor is picked.
     fun checkDuplicate() {
         val state = _uiState.value
-        val nameQuery = state.fullName.removePrefix("DR. ").trim().takeIf { it.isNotEmpty() }
-        val phoneQuery = state.phoneNumber.trim().takeIf { it.isNotEmpty() }
-        val bmdcQuery = state.bmdcCode.trim().takeIf { it.isNotEmpty() }
+        val cleanName = state.fullName.removePrefix("DR. ").trim()
+        val cleanPhone = state.phoneNumber.filter { it.isDigit() }
+        val hasValidName = cleanName.isNotBlank()
+        val hasValidPhone = cleanPhone.isNotBlank() && PHONE_REGEX.matches(cleanPhone)
 
-        if (nameQuery == null && phoneQuery == null && bmdcQuery == null) {
+        if (!hasValidName && !hasValidPhone) {
             _uiState.update {
-                it.copy(submitError = "Enter Doctor Name, Phone, or BMDC before checking duplicates.")
+                it.copy(
+                    duplicateInlineError = "Enter a valid Doctor Name or 11-digit Phone Number before checking duplicates."
+                )
             }
             return
         }
@@ -642,14 +650,15 @@ class CreateDoctorViewModel(
                     isCheckingDuplicate = true,
                     isLiveSearchMode = false,
                     duplicateSearchError = null,
+                    duplicateInlineError = null,
                     submitError = null
                 )
             }
             try {
                 val response = api.searchDoctors(
-                    q = nameQuery,
-                    phone = phoneQuery,
-                    bmdc = bmdcQuery,
+                    q = cleanName.ifBlank { null },
+                    phone = cleanPhone.ifBlank { null },
+                    bmdc = null,
                     approvedOnly = null
                 )
                 val body = response.body()
@@ -732,6 +741,7 @@ class CreateDoctorViewModel(
                 isPersonalLocked = true,
                 existingChambers = doctor.chambers.orEmpty(),
                 duplicateChecked = true,
+                duplicateInlineError = null,
                 isChamberUnlocked = true,
                 showDuplicateDialog = false
             )
@@ -746,6 +756,9 @@ class CreateDoctorViewModel(
             } else {
                 state.copy(
                     showDuplicateDialog = false,
+                    existingDoctorId = null,
+                    isPersonalLocked = false,
+                    existingChambers = emptyList(),
                     duplicateChecked = true,
                     isChamberUnlocked = true
                 )

@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,6 +26,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -38,17 +38,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Assignment
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.GpsFixed
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -60,7 +61,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -87,7 +87,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -481,61 +482,74 @@ fun CreateDoctorScreen(
                 }
             }
 
-            // 3. Mandatory Check Duplicate Button
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(
+            // 3. Full-Width Check Duplicate Doctor Button
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Button(
                     onClick = viewModel::checkDuplicate,
                     enabled = !uiState.isCheckingDuplicate && !uiState.isSubmitting,
+                    shape = RoundedCornerShape(6.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp)
+                        .height(48.dp)
                 ) {
-                    if (uiState.isCheckingDuplicate) {
+                    if (uiState.isCheckingDuplicate && !uiState.isLiveSearchMode) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Checking Duplicates...")
+                        Text("Checking Duplicate Doctor...")
                     } else {
-                        Icon(Icons.Outlined.Search, contentDescription = null)
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Outlined.Assignment,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            if (uiState.duplicateChecked) "Duplicate Checked (Re-check)" else "Check Duplicate *"
+                            text = "Check Duplicate Doctor",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(
-                        imageVector = if (uiState.duplicateChecked) {
-                            Icons.Outlined.CheckCircle
-                        } else {
-                            Icons.Outlined.WarningAmber
-                        },
-                        contentDescription = null,
-                        tint = if (uiState.duplicateChecked) {
-                            Color(0xFF1B8A4B)
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier.size(16.dp)
-                    )
+                val inlineError = uiState.duplicateInlineError
+                if (!inlineError.isNullOrBlank()) {
                     Text(
-                        text = when {
-                            uiState.existingDoctorId != null ->
-                                "Adding new chamber to existing doctor (#${uiState.existingDoctorId})."
-                            uiState.duplicateChecked ->
-                                "Duplicate check completed. Chamber section unlocked."
-                            else ->
-                                "Run Check Duplicate to unlock Chamber Information and Submit."
-                        },
+                        text = inlineError,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(horizontal = 2.dp)
                     )
+                } else if (uiState.duplicateChecked) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(horizontal = 2.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.CheckCircle,
+                            contentDescription = null,
+                            tint = Color(0xFF1B8A4B),
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = if (uiState.existingDoctorId != null) {
+                                "Existing doctor selected (#${uiState.existingDoctorId}) — add new chamber below"
+                            } else {
+                                "Duplicate check passed — ready to add chamber"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
 
@@ -1626,6 +1640,31 @@ private fun DayMonthPickerDialog(
     )
 }
 
+private fun normalizeDoctorFilterText(value: String): String {
+    return value
+        .replace(".", "")
+        .replace(" ", "")
+        .lowercase()
+}
+
+private fun matchesDoctorPopupFilter(doctor: DoctorSearchItemDto, rawQuery: String): Boolean {
+    val trimmed = rawQuery.trim()
+    if (trimmed.isEmpty()) return true
+    val normalizedQuery = normalizeDoctorFilterText(trimmed)
+    if (normalizedQuery.isEmpty()) return true
+
+    val searchableFields = listOfNotNull(
+        doctor.fullName,
+        doctor.phone,
+        doctor.morningInstitute,
+        doctor.specialty
+    )
+    return searchableFields.any { field ->
+        field.contains(trimmed, ignoreCase = true) ||
+            normalizeDoctorFilterText(field).contains(normalizedQuery)
+    }
+}
+
 @Composable
 private fun DuplicateDoctorResultsDialog(
     isLiveSearch: Boolean,
@@ -1637,7 +1676,21 @@ private fun DuplicateDoctorResultsDialog(
     onDone: (DoctorSearchItemDto) -> Unit,
     onClose: () -> Unit
 ) {
+    var localFilterQuery by remember(results, isLiveSearch) { mutableStateOf("") }
     var selectedDoctor by remember(results) { mutableStateOf<DoctorSearchItemDto?>(null) }
+
+    val activeQuery = if (isLiveSearch) searchQuery else localFilterQuery
+    val displayedResults = remember(results, isLiveSearch, localFilterQuery) {
+        if (isLiveSearch || localFilterQuery.isBlank()) {
+            results
+        } else {
+            results.filter { matchesDoctorPopupFilter(it, localFilterQuery) }
+        }
+    }
+
+    val maxDialogHeight = with(LocalDensity.current) {
+        (LocalWindowInfo.current.containerSize.height * 0.82f).toDp()
+    }
 
     Dialog(
         onDismissRequest = onClose,
@@ -1646,222 +1699,328 @@ private fun DuplicateDoctorResultsDialog(
         Surface(
             modifier = Modifier
                 .fillMaxWidth(0.92f)
-                .fillMaxHeight(0.80f),
+                .wrapContentHeight()
+                .heightIn(max = maxDialogHeight),
             shape = RoundedCornerShape(8.dp),
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 2.dp
         ) {
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .fillMaxWidth()
+                    .wrapContentHeight()
                     .padding(horizontal = 12.dp, vertical = 12.dp)
             ) {
-                if (isLiveSearch) {
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                // Top compact Search here... input
+                Surface(
+                    shape = RoundedCornerShape(4.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                ) {
+                    Row(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(44.dp)
+                            .fillMaxSize()
+                            .padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Icon(
+                            imageVector = Icons.Outlined.Search,
+                            contentDescription = "Search",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.CenterStart
                         ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Search,
-                                contentDescription = "Search",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Box(
-                                modifier = Modifier.weight(1f),
-                                contentAlignment = Alignment.CenterStart
-                            ) {
-                                if (searchQuery.isEmpty()) {
-                                    Text(
-                                        text = "Search here...",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                BasicTextField(
-                                    value = searchQuery,
-                                    onValueChange = onSearchQueryChange,
-                                    singleLine = true,
-                                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    ),
-                                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                                    modifier = Modifier.fillMaxWidth()
+                            if (activeQuery.isEmpty()) {
+                                Text(
+                                    text = "Search here...",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            if (searchQuery.isNotEmpty()) {
-                                IconButton(
-                                    onClick = { onSearchQueryChange("") },
-                                    modifier = Modifier.size(28.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Close,
-                                        contentDescription = "Clear",
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
+                            BasicTextField(
+                                value = activeQuery,
+                                onValueChange = { next ->
+                                    if (isLiveSearch) {
+                                        onSearchQueryChange(next)
+                                    } else {
+                                        localFilterQuery = next
+                                    }
+                                },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                    color = MaterialTheme.colorScheme.onSurface
+                                ),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        if (activeQuery.isNotEmpty()) {
+                            IconButton(
+                                onClick = {
+                                    if (isLiveSearch) {
+                                        onSearchQueryChange("")
+                                    } else {
+                                        localFilterQuery = ""
+                                    }
+                                },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "Clear",
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
                     }
-                } else {
-                    Text(
-                        text = "Duplicate Check Results",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth()
-                    )
                 }
 
                 Text(
-                    text = "Count: ${results.size}",
+                    text = "Total : ${displayedResults.size}",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = TextAlign.Center,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 6.dp, bottom = 10.dp)
+                        .padding(top = 8.dp, bottom = 10.dp)
                 )
 
-                HorizontalDivider(
-                    thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant
-                )
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                ) {
-                    when {
-                        isLoading -> {
-                            CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                when {
+                    isLoading -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 36.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator()
                         }
+                    }
 
-                        !errorMessage.isNullOrBlank() -> {
+                    !errorMessage.isNullOrBlank() -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 28.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
                             Text(
                                 text = errorMessage,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.error,
-                                modifier = Modifier
-                                    .align(Alignment.Center)
-                                    .padding(16.dp)
+                                textAlign = TextAlign.Center
                             )
                         }
+                    }
 
-                        results.isEmpty() -> {
+                    displayedResults.isEmpty() -> {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 28.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "Not Found",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
                             Text(
                                 text = if (isLiveSearch) {
-                                    "No matching doctors found."
+                                    "No matching doctor found."
                                 } else {
-                                    "No duplicates found. Tap Close to unlock Chamber Information and create a new doctor."
+                                    "No matching doctor found. Tap Close to continue creating this new doctor."
                                 },
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier
-                                    .align(Alignment.Center)
-                                    .padding(16.dp)
+                                textAlign = TextAlign.Center
                             )
                         }
+                    }
 
-                        else -> {
-                            LazyColumn(modifier = Modifier.fillMaxSize()) {
-                                items(results, key = { it.doctorId }) { doctor ->
-                                    val isSelected = !isLiveSearch && selectedDoctor?.doctorId == doctor.doctorId
-                                    val qualPart = listOfNotNull(
-                                        doctor.degree?.takeIf { it.isNotBlank() },
-                                        doctor.specialty?.takeIf { it.isNotBlank() }
-                                    ).joinToString(" / ")
-                                    val contactOrBmdc = doctor.phone?.takeIf { it.isNotBlank() }
-                                        ?: doctor.bmdcRegNo?.takeIf { it.isNotBlank() }?.let { "BMDC: $it" }
-                                    val subtitle = listOfNotNull(
-                                        qualPart.takeIf { it.isNotBlank() },
-                                        contactOrBmdc
-                                    ).joinToString(" • ")
+                    else -> {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f, fill = false),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(vertical = 2.dp)
+                        ) {
+                            items(displayedResults, key = { it.doctorId }) { doctor ->
+                                val isSelected = selectedDoctor?.doctorId == doctor.doctorId
+                                val displayName = doctor.fullName.orEmpty().trim().uppercase().let { raw ->
+                                    when {
+                                        raw.isEmpty() -> "DR."
+                                        raw.startsWith("DR.") -> raw
+                                        else -> "DR. $raw"
+                                    }
+                                }
+                                val idAndClass = listOfNotNull(
+                                    "ID: ${doctor.doctorId}",
+                                    doctor.doctorClass?.takeIf { it.isNotBlank() }?.let { "Class: $it" }
+                                ).joinToString(" • ")
+                                val metaLine = listOfNotNull(
+                                    doctor.designation?.takeIf { it.isNotBlank() }?.let { "Desig: $it" },
+                                    doctor.specialty?.takeIf { it.isNotBlank() }?.let { "Speciality: $it" },
+                                    doctor.degree?.takeIf { it.isNotBlank() }?.let { "Degree: $it" }
+                                ).joinToString(", ")
+                                val instituteName = doctor.morningInstitute?.takeIf { it.isNotBlank() }
+                                val phoneAndBmdc = listOfNotNull(
+                                    doctor.phone?.takeIf { it.isNotBlank() }?.let { "Phone: $it" },
+                                    doctor.bmdcRegNo?.takeIf { it.isNotBlank() }?.let { "BMDC: $it" }
+                                ).joinToString(" • ")
+                                val chambersSummary = doctor.chambers.orEmpty()
+                                    .mapNotNull { chamber ->
+                                        val cName = chamber.chamberName?.takeIf { it.isNotBlank() }
+                                            ?: return@mapNotNull null
+                                        val tName = chamber.territoryName?.takeIf { it.isNotBlank() }
+                                        if (tName != null) "$cName ($tName)" else cName
+                                    }
+                                    .joinToString(", ")
 
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isSelected) {
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surface
+                                    },
+                                    tonalElevation = 1.dp,
+                                    shadowElevation = if (isSelected) 3.dp else 1.dp,
+                                    border = BorderStroke(
+                                        width = if (isSelected) 2.dp else 1.dp,
+                                        color = if (isSelected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.outlineVariant
+                                        }
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { selectedDoctor = doctor }
+                                ) {
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .background(
-                                                if (isSelected) {
-                                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-                                                } else {
-                                                    MaterialTheme.colorScheme.surface
-                                                }
-                                            )
-                                            .clickable {
-                                                if (isLiveSearch) {
-                                                    onDone(doctor)
-                                                } else {
-                                                    selectedDoctor = doctor
-                                                }
-                                            }
-                                            .padding(horizontal = 8.dp, vertical = 10.dp),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                            .padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
                                     ) {
-                                        Text(
-                                            text = doctor.fullName ?: "DR.",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.Medium,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        if (subtitle.isNotBlank()) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
                                             Text(
-                                                text = subtitle,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                fontStyle = FontStyle.Italic,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                text = displayName,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface,
                                                 maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Icon(
+                                                imageVector = if (isSelected) {
+                                                    Icons.Filled.CheckCircle
+                                                } else {
+                                                    Icons.Outlined.Check
+                                                },
+                                                contentDescription = if (isSelected) "Selected" else "Select doctor",
+                                                tint = if (isSelected) {
+                                                    Color(0xFF1B8A4B)
+                                                } else {
+                                                    Color(0xFF1B8A4B).copy(alpha = 0.65f)
+                                                },
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+
+                                        Text(
+                                            text = idAndClass,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+
+                                        if (metaLine.isNotBlank()) {
+                                            Text(
+                                                text = metaLine,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+
+                                        if (instituteName != null) {
+                                            Text(
+                                                text = "Inst: $instituteName",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+                                            )
+                                        }
+
+                                        if (phoneAndBmdc.isNotBlank()) {
+                                            Text(
+                                                text = phoneAndBmdc,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+
+                                        if (chambersSummary.isNotBlank()) {
+                                            Text(
+                                                text = "Chambers: $chambersSummary",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                     }
-                                    HorizontalDivider(
-                                        thickness = 0.5.dp,
-                                        color = MaterialTheme.colorScheme.outlineVariant
-                                    )
                                 }
                             }
                         }
                     }
                 }
 
-                if (!isLiveSearch) {
-                    HorizontalDivider(
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant
-                    )
-                    Row(
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onClose,
+                        shape = RoundedCornerShape(6.dp),
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 10.dp),
-                        horizontalArrangement = Arrangement.End
+                            .weight(1f)
+                            .height(40.dp)
                     ) {
-                        OutlinedButton(onClick = onClose) {
-                            Text("Close")
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Button(
-                            onClick = { selectedDoctor?.let(onDone) },
-                            enabled = selectedDoctor != null
-                        ) {
-                            Text("Done")
-                        }
+                        Text(
+                            text = "Close",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                    Button(
+                        onClick = { selectedDoctor?.let(onDone) },
+                        enabled = selectedDoctor != null,
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                    ) {
+                        Text(
+                            text = "Done",
+                            style = MaterialTheme.typography.labelLarge
+                        )
                     }
                 }
             }
