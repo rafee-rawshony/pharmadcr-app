@@ -44,6 +44,133 @@ object CreateDoctorDefaults {
         "DMF", "DMS", "LMAF", "LMP", "MVBV", "RMP"
     )
     val QUALIFIED_DEGREES = listOf("MBBS", "BDS")
+    const val GENERAL_NONE_SPECIALIZED_DEGREE = "General / None"
+
+    val MBBS_SPECIALIZED_DEGREES = listOf(
+        GENERAL_NONE_SPECIALIZED_DEGREE,
+        "FCPS", "MD", "MS", "MRCP", "FRCP", "MRCS", "FRCS",
+        "DGO", "DCH", "DDV", "DVD", "CCD", "MPH"
+    )
+
+    val BDS_SPECIALIZED_DEGREES = listOf(
+        GENERAL_NONE_SPECIALIZED_DEGREE,
+        "FCPS (Dental)", "MS (Dental)", "MDS", "DDS"
+    )
+
+    // Dependent MBBS/BDS cascading qualification map: Degree -> Specialized Degree -> Speciality.
+    val MBBS_SPECIALTY_MAP: Map<String, List<String>> = mapOf(
+        GENERAL_NONE_SPECIALIZED_DEGREE to listOf("General Physician", "Medical Officer"),
+        "FCPS" to listOf(
+            "Medicine", "Cardiology", "Neurology", "Nephrology",
+            "Gastroenterology", "Endocrinology", "Paediatrics",
+            "Gynaecology & Obstetrics", "Dermatology", "General Surgery",
+            "Orthopaedics", "ENT", "Ophthalmology", "Psychiatry",
+            "Haematology", "Pulmonology", "Oncology",
+            "Physical Medicine & Rehabilitation", "Radiology & Imaging", "Anaesthesiology"
+        ),
+        "MD" to listOf(
+            "Medicine", "Cardiology", "Neurology", "Nephrology",
+            "Gastroenterology", "Endocrinology", "Paediatrics", "Dermatology",
+            "Pulmonology", "Psychiatry", "Hepatology", "Rheumatology",
+            "Haematology", "Oncology", "Critical Care Medicine",
+            "Physical Medicine & Rehabilitation"
+        ),
+        "MS" to listOf(
+            "General Surgery", "Orthopaedics", "Urology", "Neurosurgery",
+            "ENT", "Ophthalmology", "Cardiothoracic & Vascular Surgery",
+            "Paediatric Surgery", "Plastic & Reconstructive Surgery",
+            "Gynaecology & Obstetrics", "Colorectal Surgery"
+        ),
+        "MRCP" to listOf(
+            "Medicine", "Cardiology", "Neurology", "Nephrology",
+            "Gastroenterology", "Endocrinology", "Paediatrics",
+            "Gynaecology & Obstetrics", "Dermatology", "Pulmonology",
+            "Rheumatology", "Acute Medicine"
+        ),
+        "FRCP" to listOf(
+            "Medicine", "Cardiology", "Neurology", "Nephrology",
+            "Gastroenterology", "Endocrinology", "Paediatrics",
+            "Gynaecology & Obstetrics", "Dermatology", "Pulmonology", "Rheumatology"
+        ),
+        "MRCS" to listOf(
+            "General Surgery", "Orthopaedics", "Urology", "Neurosurgery",
+            "ENT", "Ophthalmology", "Plastic & Reconstructive Surgery"
+        ),
+        "FRCS" to listOf(
+            "General Surgery", "Orthopaedics", "Urology", "Neurosurgery",
+            "ENT", "Ophthalmology", "Cardiothoracic Surgery", "Plastic & Reconstructive Surgery"
+        ),
+        "DGO" to listOf("Gynaecology & Obstetrics", "Infertility Specialist"),
+        "DCH" to listOf("Paediatrics & Neonatology"),
+        "DDV" to listOf("Dermatology & Venereology"),
+        "DVD" to listOf("Dermatology & Venereology"),
+        "CCD" to listOf("Diabetology", "Endocrinology"),
+        "MPH" to listOf(
+            "Public Health", "Epidemiology", "Community Medicine",
+            "Preventive Medicine", "General Physician"
+        )
+    )
+
+    val BDS_SPECIALTY_MAP: Map<String, List<String>> = mapOf(
+        GENERAL_NONE_SPECIALIZED_DEGREE to listOf("General Dental Surgeon", "Dental Officer"),
+        "FCPS (Dental)" to listOf(
+            "Oral & Maxillofacial Surgery",
+            "Conservative Dentistry & Endodontics",
+            "Orthodontics",
+            "Prosthodontics"
+        ),
+        "MS (Dental)" to listOf(
+            "Oral & Maxillofacial Surgery",
+            "Conservative Dentistry & Endodontics",
+            "Orthodontics",
+            "Prosthodontics"
+        ),
+        "MDS" to listOf(
+            "Conservative Dentistry & Endodontics",
+            "Orthodontics & Dentofacial Orthopedics",
+            "Periodontology",
+            "Oral Pathology",
+            "Oral & Maxillofacial Surgery",
+            "Prosthodontics",
+            "Pediatric Dentistry"
+        ),
+        "DDS" to listOf(
+            "Oral & Maxillofacial Surgery",
+            "Conservative Dentistry & Endodontics",
+            "Orthodontics",
+            "Prosthodontics",
+            "Periodontology",
+            "General Dental Surgeon"
+        )
+    )
+
+    fun specializedDegreesFor(degree: String): List<String> {
+        return when {
+            degree.equals("MBBS", ignoreCase = true) -> MBBS_SPECIALIZED_DEGREES
+            degree.equals("BDS", ignoreCase = true) -> BDS_SPECIALIZED_DEGREES
+            else -> emptyList()
+        }
+    }
+
+    fun specialtiesFor(degree: String, specializedDegree: String): List<String> {
+        val map = when {
+            degree.equals("MBBS", ignoreCase = true) -> MBBS_SPECIALTY_MAP
+            degree.equals("BDS", ignoreCase = true) -> BDS_SPECIALTY_MAP
+            else -> return emptyList()
+        }
+        return map.entries
+            .firstOrNull { it.key.equals(specializedDegree.trim(), ignoreCase = true) }
+            ?.value
+            .orEmpty()
+    }
+
+    fun specialtiesFor(degree: String, specializedDegrees: List<String>): List<String> {
+        if (specializedDegrees.isEmpty()) return emptyList()
+        return specializedDegrees
+            .flatMap { specialtiesFor(degree, it) }
+            .distinct()
+    }
+
     val CHAMBER_TYPES = listOf("Base/Regular", "Multiple/Additional", "Migratory/Guest")
     val WORK_LOCATIONS = listOf("Head Quarter", "Ex-Head Quarter")
     val VISITING_SHIFTS = listOf("Morning", "Evening", "Both")
@@ -481,13 +608,12 @@ class CreateDoctorViewModel(
     }
 
     fun availableSpecialties(): List<String> {
-        return _uiState.value.qualificationReference?.specialties?.takeIf { it.isNotEmpty() }
-            ?: DoctorFormOptions.MBBS_SPECIALTIES.drop(1)
+        val state = _uiState.value
+        return CreateDoctorDefaults.specialtiesFor(state.degree, state.specializeDegrees)
     }
 
     fun availableSpecializeDegrees(): List<String> {
-        return _uiState.value.qualificationReference?.specializeDegrees?.takeIf { it.isNotEmpty() }
-            ?: listOf("FCPS", "MD", "MS", "MPH", "MRCP", "FRCS", "DCH", "DGO", "DDV", "MPhil", "PhD")
+        return CreateDoctorDefaults.specializedDegreesFor(_uiState.value.degree)
     }
 
     fun availableDesignations(): List<String> {
@@ -529,15 +655,27 @@ class CreateDoctorViewModel(
         if (_uiState.value.isPersonalLocked) return
         _uiState.update { state ->
             if (state.isQualified) {
-                val hasSpecialize = state.specializeDegrees.isNotEmpty()
+                val allowedSpecialized = CreateDoctorDefaults.specializedDegreesFor(degree)
+                val retainedSpecialized = state.specializeDegrees.filter { chosen ->
+                    allowedSpecialized.any { it.equals(chosen, ignoreCase = true) }
+                }
+                val allowedSpecialties = CreateDoctorDefaults.specialtiesFor(degree, retainedSpecialized)
+                val retainedSpecialty = if (
+                    state.specialty.isNotBlank() &&
+                    allowedSpecialties.any { it.equals(state.specialty, ignoreCase = true) }
+                ) {
+                    state.specialty
+                } else {
+                    ""
+                }
+                val hasRealSpecialized = retainedSpecialized.any {
+                    !it.equals(CreateDoctorDefaults.GENERAL_NONE_SPECIALIZED_DEGREE, ignoreCase = true)
+                }
                 state.copy(
                     degree = degree,
-                    doctorClass = if (hasSpecialize) "A" else "B",
-                    specialty = if (!hasSpecialize || state.specialty.isBlank()) {
-                        defaultSpecialtyForDegree(degree)
-                    } else {
-                        state.specialty
-                    }
+                    specializeDegrees = retainedSpecialized,
+                    specialty = retainedSpecialty,
+                    doctorClass = if (hasRealSpecialized) "A" else "B"
                 )
             } else {
                 val mapped = extractNonQualifiedDesignations(state.qualificationReference?.nonQualifiedMap, degree)
@@ -559,26 +697,31 @@ class CreateDoctorViewModel(
         _uiState.update { it.copy(specialty = specialty) }
     }
 
-    fun onSpecializeDegreesSelected(degrees: List<String>) {
+    fun onSpecializeDegreeSelected(specializedDegree: String) {
         if (_uiState.value.isPersonalLocked) return
         _uiState.update { state ->
-            // Presence of any specialized degree elevates a qualified doctor to Class A; otherwise Class B.
-            val newClass = if (!state.isQualified) {
-                "C"
-            } else if (degrees.isNotEmpty()) {
-                "A"
-            } else {
-                "B"
+            val selectedList = listOf(specializedDegree)
+            val allowedSpecialties = CreateDoctorDefaults.specialtiesFor(state.degree, selectedList)
+            val updatedSpecialty = when {
+                state.specialty.isNotBlank() &&
+                    allowedSpecialties.any { it.equals(state.specialty, ignoreCase = true) } -> state.specialty
+                allowedSpecialties.size == 1 -> allowedSpecialties.first()
+                else -> ""
             }
-            val updatedSpecialty = if (state.isQualified && degrees.isEmpty() && state.degree.isNotBlank()) {
-                defaultSpecialtyForDegree(state.degree)
-            } else {
-                state.specialty
+            val hasRealSpecialized = !specializedDegree.equals(
+                CreateDoctorDefaults.GENERAL_NONE_SPECIALIZED_DEGREE,
+                ignoreCase = true
+            )
+            // Real postgraduate degrees elevate Class to A; "General / None" keeps Class B.
+            val newClass = when {
+                !state.isQualified -> "C"
+                hasRealSpecialized -> "A"
+                else -> "B"
             }
             state.copy(
-                specializeDegrees = degrees,
-                doctorClass = newClass,
-                specialty = updatedSpecialty
+                specializeDegrees = selectedList,
+                specialty = updatedSpecialty,
+                doctorClass = newClass
             )
         }
     }
@@ -590,9 +733,9 @@ class CreateDoctorViewModel(
 
     private fun defaultSpecialtyForDegree(degree: String): String {
         return if (degree.equals("BDS", ignoreCase = true)) {
-            "Dental Surgeon"
+            "General Dental Surgeon"
         } else {
-            "General Practitioner"
+            "General Physician"
         }
     }
 
@@ -755,9 +898,12 @@ class CreateDoctorViewModel(
             )
         val degree = doctor.degree.orEmpty().ifBlank { if (qualified) "MBBS" else "" }
         val specDegrees = doctor.specializeDegrees.orEmpty()
+        val hasRealSpecDegrees = specDegrees.any {
+            !it.equals(CreateDoctorDefaults.GENERAL_NONE_SPECIALIZED_DEGREE, ignoreCase = true)
+        }
         val computedClass = doctor.doctorClass?.takeIf { it.isNotBlank() } ?: when {
             !qualified -> "C"
-            specDegrees.isNotEmpty() -> "A"
+            hasRealSpecDegrees -> "A"
             else -> "B"
         }
         val (dobD, dobM) = splitDayMonth(doctor.dobDayMonth)
@@ -1172,12 +1318,16 @@ class CreateDoctorViewModel(
         val textType = "text/plain".toMediaType()
         fun String.asTextBody(): RequestBody = toRequestBody(textType)
 
+        val backendSpecializeDegrees = state.specializeDegrees.filterNot {
+            it.equals(CreateDoctorDefaults.GENERAL_NONE_SPECIALIZED_DEGREE, ignoreCase = true)
+        }
+
         val map = linkedMapOf<String, RequestBody>(
             "full_name" to state.fullName.trim().asTextBody(),
             "phone_number" to state.phoneNumber.trim().asTextBody(),
             "is_qualified" to state.isQualified.toString().asTextBody(),
             "degree" to state.degree.trim().asTextBody(),
-            "specialize_degrees" to gson.toJson(state.specializeDegrees).asTextBody(),
+            "specialize_degrees" to gson.toJson(backendSpecializeDegrees).asTextBody(),
             "specialty" to state.specialty.trim().asTextBody(),
             "designation" to state.designation.trim().asTextBody(),
             "doctor_class" to state.doctorClass.trim().asTextBody(),

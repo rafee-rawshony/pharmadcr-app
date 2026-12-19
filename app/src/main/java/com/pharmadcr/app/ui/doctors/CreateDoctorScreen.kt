@@ -413,19 +413,30 @@ fun CreateDoctorScreen(
                 }
 
                 if (uiState.isQualified) {
+                    // Cascading qualified flow: Degree -> Specialized Degree -> Speciality.
                     CompactDialogSelectorBox(
                         label = "Specialized Degree",
                         value = uiState.specializeDegrees.joinToString(", "),
-                        placeholder = "Select Specialized Degree",
-                        enabled = !uiState.isPersonalLocked,
+                        placeholder = if (uiState.degree.isBlank()) {
+                            "Select Degree first"
+                        } else {
+                            "Select Specialized Degree"
+                        },
+                        enabled = !uiState.isPersonalLocked && uiState.degree.isNotBlank(),
                         onClick = { activePicker = ActivePicker.SpecializeDegrees }
                     )
 
                     CompactDialogSelectorBox(
                         label = "Speciality",
                         value = uiState.specialty,
-                        placeholder = "Select Speciality",
-                        enabled = !uiState.isPersonalLocked,
+                        placeholder = when {
+                            uiState.degree.isBlank() -> "Select Degree first"
+                            uiState.specializeDegrees.isEmpty() -> "Select Specialized Degree first"
+                            else -> "Select Speciality"
+                        },
+                        enabled = !uiState.isPersonalLocked &&
+                            uiState.degree.isNotBlank() &&
+                            uiState.specializeDegrees.isNotEmpty(),
                         onClick = { activePicker = ActivePicker.Specialty }
                     )
                 }
@@ -934,18 +945,18 @@ fun CreateDoctorScreen(
         )
 
         ActivePicker.Specialty -> SearchableSingleSelectDialog(
-            title = "Select Specialty",
+            title = "Select Speciality",
             items = viewModel.availableSpecialties(),
             selectedItem = uiState.specialty,
             onItemSelected = viewModel::onSpecialtySelected,
             onDismissRequest = { activePicker = null }
         )
 
-        ActivePicker.SpecializeDegrees -> SearchableMultiSelectDialog(
-            title = "Select Specialize Degrees",
+        ActivePicker.SpecializeDegrees -> SearchableSingleSelectDialog(
+            title = "Select Specialized Degree",
             items = viewModel.availableSpecializeDegrees(),
-            initialSelected = uiState.specializeDegrees,
-            onSelectionDone = viewModel::onSpecializeDegreesSelected,
+            selectedItem = uiState.specializeDegrees.firstOrNull().orEmpty(),
+            onItemSelected = viewModel::onSpecializeDegreeSelected,
             onDismissRequest = { activePicker = null }
         )
 
