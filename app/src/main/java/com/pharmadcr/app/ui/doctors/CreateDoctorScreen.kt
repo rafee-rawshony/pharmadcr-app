@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.GpsFixed
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Refresh
@@ -600,7 +602,7 @@ fun CreateDoctorScreen(
                 CompactOutlinedTextField(
                     value = uiState.chamberPhone,
                     onValueChange = viewModel::onChamberPhoneChange,
-                    label = "Chamber Phone Number",
+                    label = "Chamber Phone Number *",
                     enabled = chamberEnabled,
                     readOnly = !chamberEnabled,
                     isError = uiState.chamberPhoneError != null,
@@ -678,24 +680,104 @@ fun CreateDoctorScreen(
                 }
             }
 
-            // 5. Target Brand
-            SectionCard(title = "Target Brand") {
-                uiState.targetBrands.forEachIndexed { index, brand ->
-                    PickerTextField(
-                        label = "Brand ${index + 1}",
-                        value = brand,
-                        onClick = { activePicker = ActivePicker.TargetBrand(index) },
-                        modifier = Modifier.fillMaxWidth()
+            // 5. Target Brand (Compact Wireframe Layout, unlocked after Check Duplicate)
+            val targetBrandEnabled = uiState.duplicateChecked && uiState.isChamberUnlocked
+            CompactSectionContainer(title = "Target Brand") {
+                if (!targetBrandEnabled) {
+                    Text(
+                        text = "Please tap Check Duplicate Doctor first to unlock Target Brand",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(bottom = 2.dp)
                     )
                 }
 
-                TextButton(
-                    onClick = viewModel::addMoreBrandSlot,
-                    modifier = Modifier.align(Alignment.Start)
+                uiState.targetBrands.forEachIndexed { index, brand ->
+                    val brandLabel = if (index < 3) "Brand ${index + 1}*" else "Brand ${index + 1}"
+                    CompactTargetBrandRow(
+                        label = brandLabel,
+                        selectedBrand = brand,
+                        enabled = targetBrandEnabled,
+                        onClick = { activePicker = ActivePicker.TargetBrand(index) }
+                    )
+                }
+
+                val canAddBrand = targetBrandEnabled && uiState.canAddMoreBrandSlot
+                val canDeleteBrand = targetBrandEnabled && uiState.canRemoveExtraBrandSlot
+
+                Surface(
+                    shape = RoundedCornerShape(4.dp),
+                    color = if (targetBrandEnabled) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp)
                 ) {
-                    Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Add more brand")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "More Brands",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.onPrimary.copy(
+                                    alpha = if (canAddBrand) 1f else 0.45f
+                                ),
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clickable(enabled = canAddBrand, onClick = viewModel::addMoreBrandSlot)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Add,
+                                        contentDescription = "Add more brand",
+                                        tint = MaterialTheme.colorScheme.primary.copy(
+                                            alpha = if (canAddBrand) 1f else 0.55f
+                                        ),
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.onPrimary.copy(
+                                    alpha = if (canDeleteBrand) 1f else 0.45f
+                                ),
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clickable(
+                                        enabled = canDeleteBrand,
+                                        onClick = viewModel::removeLastExtraBrandSlot
+                                    )
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Delete,
+                                        contentDescription = "Remove last extra brand",
+                                        tint = MaterialTheme.colorScheme.primary.copy(
+                                            alpha = if (canDeleteBrand) 1f else 0.55f
+                                        ),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -870,12 +952,13 @@ fun CreateDoctorScreen(
         )
 
         is ActivePicker.TargetBrand -> {
-            val productNames = uiState.products.map { it.displayName }.distinct()
             SearchableSingleSelectDialog(
                 title = "Select Brand ${picker.index + 1}",
-                items = productNames,
-                selectedItem = uiState.targetBrands.getOrNull(picker.index),
-                onItemSelected = { viewModel.onTargetBrandSelected(picker.index, it) },
+                items = viewModel.targetBrandSelectItems(picker.index),
+                selectedTitle = uiState.targetBrands.getOrNull(picker.index),
+                onItemSelected = { selected ->
+                    viewModel.onTargetBrandSelected(picker.index, selected.title)
+                },
                 onDismissRequest = { activePicker = null }
             )
         }
@@ -949,41 +1032,6 @@ private fun SectionCard(
             }
             content()
         }
-    }
-}
-
-@Composable
-private fun PickerTextField(
-    label: String,
-    value: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    placeholder: String = ""
-) {
-    Box(modifier = modifier) {
-        OutlinedTextField(
-            value = value,
-            onValueChange = {},
-            readOnly = true,
-            enabled = enabled,
-            label = { Text(label) },
-            placeholder = if (placeholder.isNotBlank()) {
-                { Text(placeholder) }
-            } else {
-                null
-            },
-            trailingIcon = {
-                Icon(Icons.Outlined.ArrowDropDown, contentDescription = null)
-            },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .clickable(enabled = enabled, onClick = onClick)
-        )
     }
 }
 
@@ -1527,6 +1575,77 @@ private fun CompactChamberNameRow(
             Icon(
                 imageVector = Icons.AutoMirrored.Outlined.Assignment,
                 contentDescription = "Open Chamber List",
+                tint = if (enabled) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.size(26.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun CompactTargetBrandRow(
+    label: String,
+    selectedBrand: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (enabled) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
+            Text(
+                text = selectedBrand.ifBlank { " " },
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (enabled) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp, bottom = 4.dp)
+            )
+            HorizontalDivider(
+                thickness = 1.dp,
+                color = if (enabled) {
+                    MaterialTheme.colorScheme.outline
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant
+                }
+            )
+        }
+
+        IconButton(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = Modifier.size(38.dp)
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.Assignment,
+                contentDescription = "Select $label",
                 tint = if (enabled) {
                     MaterialTheme.colorScheme.primary
                 } else {

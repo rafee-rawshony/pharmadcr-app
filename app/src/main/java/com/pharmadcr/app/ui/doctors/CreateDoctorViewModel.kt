@@ -46,7 +46,7 @@ object CreateDoctorDefaults {
     val QUALIFIED_DEGREES = listOf("MBBS", "BDS")
     val CHAMBER_TYPES = listOf("Base/Regular", "Multiple/Additional", "Migratory/Guest")
     val WORK_LOCATIONS = listOf("Head Quarter", "Ex-Head Quarter")
-    val VISITING_SHIFTS = listOf("Morning", "Evening")
+    val VISITING_SHIFTS = listOf("Morning", "Evening", "Both")
     val VISITING_DAYS = listOf("Sat", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri")
 }
 
@@ -163,6 +163,18 @@ data class CreateDoctorUiState(
             }
         }
 
+    val uniqueProductCount: Int
+        get() = products
+            .map { (it.brandName?.trim()?.takeIf { b -> b.isNotBlank() } ?: it.displayName).lowercase() }
+            .distinct()
+            .size
+
+    val canAddMoreBrandSlot: Boolean
+        get() = targetBrands.size < uniqueProductCount
+
+    val canRemoveExtraBrandSlot: Boolean
+        get() = targetBrands.size > 3
+
     val canSubmit: Boolean
         get() {
             val nameValid = fullName.removePrefix("DR. ").trim().isNotEmpty()
@@ -181,12 +193,14 @@ data class CreateDoctorUiState(
                 chamberType.isNotBlank() &&
                 chamberName.isNotBlank() &&
                 chamberAddress.isNotBlank() &&
-                (chamberPhone.isEmpty() || CreateDoctorViewModel.PHONE_REGEX.matches(chamberPhone)) &&
+                CreateDoctorViewModel.PHONE_REGEX.matches(chamberPhone) &&
                 workLocation.isNotBlank() &&
                 selectedTerritoryId != null &&
                 visitingShift.isNotBlank() &&
                 visitingDays.isNotEmpty() &&
                 (patientsPerDay.toIntOrNull() != null)
+            val targetBrandsValid = targetBrands.size >= 3 &&
+                targetBrands.take(3).all { it.isNotBlank() }
 
             return !isSubmitting &&
                 duplicateChecked &&
@@ -194,6 +208,7 @@ data class CreateDoctorUiState(
                 personalRequiredValid &&
                 qualificationValid &&
                 chamberValid &&
+                targetBrandsValid &&
                 !nameplatePhotoPath.isNullOrBlank()
         }
 }
@@ -817,12 +832,18 @@ class CreateDoctorViewModel(
 
     // Prefills Chamber Name, Address, Phone, and Territory from an existing chamber reference.
     fun selectExistingChamberForReference(chamber: DoctorChamberDto) {
+        val prefilledPhone = chamber.chamberPhone.orEmpty().filter { it.isDigit() }.take(11)
+        val phoneErr = if (prefilledPhone.isNotEmpty() && !PHONE_REGEX.matches(prefilledPhone)) {
+            "Invalid phone number (must start with 01 and be 11 digits)"
+        } else {
+            null
+        }
         _uiState.update { state ->
             state.copy(
                 chamberName = chamber.chamberName.orEmpty(),
                 chamberAddress = chamber.chamberAddress.orEmpty(),
-                chamberPhone = chamber.chamberPhone.orEmpty().filter { it.isDigit() }.take(11),
-                chamberPhoneError = null,
+                chamberPhone = prefilledPhone,
+                chamberPhoneError = phoneErr,
                 selectedTerritoryId = chamber.territoryId ?: state.selectedTerritoryId,
                 selectedTerritoryName = chamber.territoryName?.takeIf { it.isNotBlank() } ?: state.selectedTerritoryName
             )
@@ -913,6 +934,30 @@ class CreateDoctorViewModel(
 
     // --- Section 5: Target Brands ---
 
+    fun targetBrandSelectItems(slotIndex: Int): List<SearchableSelectItem> {
+        // Exclude brands already selected in other slots so the MPO cannot accidentally pick the same medicine twice.
+        val selectedInOtherSlots = _uiState.value.targetBrands
+            .filterIndexed { idx, value -> idx != slotIndex && value.isNotBlank() }
+            .map { it.trim().lowercase() }
+            .toSet()
+
+        return _uiState.value.products
+            .map { product ->
+                val brand = product.brandName?.trim()?.takeIf { it.isNotBlank() } ?: product.displayName
+                val subtitle = listOfNotNull(
+                    product.genericName?.trim()?.takeIf { it.isNotBlank() },
+                    product.strength?.trim()?.takeIf { it.isNotBlank() }
+                ).joinToString(" / ").takeIf { it.isNotBlank() }
+                SearchableSelectItem(
+                    title = brand,
+                    subtitle = subtitle,
+                    keywords = listOfNotNull(product.dosageForm, product.category).joinToString(" ")
+                )
+            }
+            .distinctBy { "${it.title.lowercase()}|${it.subtitle.orEmpty().lowercase()}" }
+            .filterNot { it.title.lowercase() in selectedInOtherSlots }
+    }
+
     fun onTargetBrandSelected(index: Int, brandName: String) {
         _uiState.update { state ->
             val updated = state.targetBrands.toMutableList()
@@ -925,7 +970,21 @@ class CreateDoctorViewModel(
 
     fun addMoreBrandSlot() {
         _uiState.update { state ->
-            state.copy(targetBrands = state.targetBrands + "")
+            if (state.targetBrands.size >= state.uniqueProductCount) {
+                state
+            } else {
+                state.copy(targetBrands = state.targetBrands + "")
+            }
+        }
+    }
+
+    fun removeLastExtraBrandSlot() {
+        _uiState.update { state ->
+            if (state.targetBrands.size > 3) {
+                state.copy(targetBrands = state.targetBrands.dropLast(1))
+            } else {
+                state
+            }
         }
     }
 
