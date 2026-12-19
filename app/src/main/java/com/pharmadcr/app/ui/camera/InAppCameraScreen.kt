@@ -84,7 +84,9 @@ fun InAppCameraScreen(
     onPhotoCaptured: (String) -> Unit,
     onCloseClick: () -> Unit,
     capturedCount: Int = 0,
-    onDoneClick: (() -> Unit)? = null
+    onDoneClick: (() -> Unit)? = null,
+    outputDirName: String = "captures",
+    filePrefix: String = "capture"
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -317,8 +319,8 @@ fun InAppCameraScreen(
                                     isCapturing = true
                                     errorMessage = null
 
-                                    val capturesDir = File(context.filesDir, "captures").apply { mkdirs() }
-                                    val photoFile = File(capturesDir, "capture_${System.currentTimeMillis()}.jpg")
+                                    val capturesDir = File(context.filesDir, outputDirName).apply { mkdirs() }
+                                    val photoFile = File(capturesDir, "${filePrefix}_${System.currentTimeMillis()}.jpg")
                                     val outputOptions = ImageCapture.OutputFileOptions.Builder(photoFile).build()
 
                                     imageCapture.takePicture(

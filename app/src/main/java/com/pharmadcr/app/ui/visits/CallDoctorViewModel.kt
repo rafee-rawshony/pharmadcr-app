@@ -20,6 +20,7 @@ import com.pharmadcr.app.data.remote.dto.TerritoryReferenceDto
 import com.pharmadcr.app.ui.components.SearchableSelectItem
 import com.pharmadcr.app.util.ImageCompressor
 import com.pharmadcr.app.util.LocationHelper
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +29,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
@@ -49,6 +51,12 @@ data class CapturedRxPhoto(
     val id: String = UUID.randomUUID().toString(),
     val filePath: String,
     val taggedProducts: List<ReferenceProductDto> = emptyList()
+)
+
+data class LocalRxVaultPhoto(
+    val filePath: String,
+    val fileName: String,
+    val capturedAtMillis: Long
 )
 
 data class SelectedPromoItem(
@@ -127,7 +135,7 @@ data class CallDoctorUiState(
     val submitError: String? = null,
     val submitSuccessMessage: String? = null,
 
-    // Tab 2: Post-Call Capture Rx state (linked to Today's Called Doctors, no GPS required)
+    // Tab 2: Post-Call Capture Rx state (linked to Today's Called Doctors, app-private rx_vault, no GPS required)
     val todayCalls: List<MpoCallItemDto> = emptyList(),
     val isLoadingTodayCalls: Boolean = false,
     val todayCallsError: String? = null,
@@ -135,6 +143,9 @@ data class CallDoctorUiState(
     val todayCallSearchQuery: String = "",
     val rxSelectedCall: MpoCallItemDto? = null,
     val rxPhotos: List<CapturedRxPhoto> = emptyList(),
+    val rxVaultPhotos: List<LocalRxVaultPhoto> = emptyList(),
+    val isLoadingRxVault: Boolean = false,
+    val showRxVaultDialog: Boolean = false,
     val rxNotes: String = "",
     val isSubmittingRx: Boolean = false,
     val rxSubmitError: String? = null,
@@ -175,6 +186,12 @@ data class CallDoctorUiState(
 
     val allCaptureRxTagged: Boolean
         get() = rxPhotos.isNotEmpty() && rxPhotos.all { it.taggedProducts.isNotEmpty() }
+
+    val availableRxVaultPhotos: List<LocalRxVaultPhoto>
+        get() {
+            val attachedPaths = rxPhotos.map { it.filePath }.toSet()
+            return rxVaultPhotos.filterNot { it.filePath in attachedPaths }
+        }
 
     // Enforce approved chamber, <= 50m GPS accuracy, <= 50m chamber geofence (when pin exists), shift, and >= 1 tagged Rx photo.
     val canSubmitCall: Boolean
@@ -239,6 +256,7 @@ class CallDoctorViewModel(
 
     companion object {
         const val MAX_NOTES_LENGTH = 500
+        const val RX_VAULT_DIR = "rx_vault"
 
         // Matches latest backend validation: 7–15 digits total, and strictly 11 digits when starting with "01".
         fun isValidChamberPhone(digits: String): Boolean {
@@ -255,6 +273,7 @@ class CallDoctorViewModel(
     init {
         loadMasterReference()
         loadTodayCalls()
+        loadRxVaultPhotos()
     }
 
     fun onModeSelected(mode: CallScreenMode) {
@@ -267,6 +286,7 @@ class CallDoctorViewModel(
         }
         if (mode == CallScreenMode.CAPTURE_RX) {
             loadTodayCalls()
+            loadRxVaultPhotos()
         }
     }
 
@@ -1024,7 +1044,81 @@ class CallDoctorViewModel(
         }
     }
 
-    // --- Tab 2: Post-Call Capture Rx (Today's Called Doctors + Camera/Gallery, No GPS Check) ---
+    // --- Tab 2: Post-Call Capture Rx (Today's Called Doctors + App-Private rx_vault, No GPS Check) ---
+    // Anti-fraud rule: External device gallery access is intentionally blocked; only app-captured rx_vault photos are allowed.
+
+    fun loadRxVaultPhotos() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingRxVault = true) }
+            val photos = withContext(Dispatchers.IO) {
+                val vaultDir = File(appContext.filesDir, RX_VAULT_DIR).apply { mkdirs() }
+                vaultDir.listFiles()
+                    .orEmpty()
+                    .filter { file ->
+                        file.isFile &&
+                            file.length() > 0L &&
+                            (file.extension.equals("jpg", ignoreCase = true) ||
+                                file.extension.equals("jpeg", ignoreCase = true) ||
+                                file.extension.equals("png", ignoreCase = true))
+                    }
+                    .sortedByDescending { it.lastModified() }
+                    .map { file ->
+                        LocalRxVaultPhoto(
+                            filePath = file.absolutePath,
+                            fileName = file.name,
+                            capturedAtMillis = file.lastModified()
+                        )
+                    }
+            }
+            _uiState.update { state ->
+                val existingPaths = photos.map { it.filePath }.toSet()
+                state.copy(
+                    rxVaultPhotos = photos,
+                    isLoadingRxVault = false,
+                    rxPhotos = state.rxPhotos.filter { it.filePath in existingPaths }
+                )
+            }
+        }
+    }
+
+    fun openRxVaultDialog() {
+        _uiState.update { it.copy(showRxVaultDialog = true) }
+        loadRxVaultPhotos()
+    }
+
+    fun closeRxVaultDialog() {
+        _uiState.update { it.copy(showRxVaultDialog = false) }
+    }
+
+    fun attachRxVaultPhoto(filePath: String) {
+        _uiState.update { state ->
+            val updatedPhotos = if (state.rxPhotos.any { it.filePath == filePath }) {
+                state.rxPhotos
+            } else {
+                state.rxPhotos + CapturedRxPhoto(filePath = filePath)
+            }
+            state.copy(
+                rxPhotos = updatedPhotos,
+                showRxVaultDialog = false,
+                rxSubmitError = null,
+                rxSubmitSuccessMessage = null
+            )
+        }
+    }
+
+    fun deleteRxVaultPhoto(filePath: String) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { File(filePath).delete() }
+            }
+            _uiState.update { state ->
+                state.copy(
+                    rxVaultPhotos = state.rxVaultPhotos.filterNot { it.filePath == filePath },
+                    rxPhotos = state.rxPhotos.filterNot { it.filePath == filePath }
+                )
+            }
+        }
+    }
 
     fun loadTodayCalls() {
         viewModelScope.launch {
@@ -1103,10 +1197,6 @@ class CallDoctorViewModel(
         }
     }
 
-    fun setRxGalleryImportError(message: String) {
-        _uiState.update { it.copy(rxSubmitError = message) }
-    }
-
     fun onRxPhotoCaptured(newPath: String) {
         _uiState.update { state ->
             if (state.rxPhotos.any { it.filePath == newPath }) {
@@ -1119,13 +1209,11 @@ class CallDoctorViewModel(
                 )
             }
         }
+        loadRxVaultPhotos()
     }
 
+    // Detach from the current form without deleting the persistent rx_vault file so it remains selectable later.
     fun deleteRxPhoto(photoId: String) {
-        val target = _uiState.value.rxPhotos.firstOrNull { it.id == photoId }
-        if (target != null) {
-            runCatching { File(target.filePath).delete() }
-        }
         _uiState.update { state ->
             state.copy(
                 rxPhotos = state.rxPhotos.filterNot { it.id == photoId },
@@ -1183,7 +1271,7 @@ class CallDoctorViewModel(
     fun clearAllCapturedPhotos() {
         val state = _uiState.value
         state.prescriptionPhotos.forEach { photo -> runCatching { File(photo.filePath).delete() } }
-        state.rxPhotos.forEach { photo -> runCatching { File(photo.filePath).delete() } }
+        // Intentionally preserve rx_vault files across screen close so unsubmitted Rx photos stay available locally.
         state.newChamberForm.nameplatePhotoPath?.let { path -> runCatching { File(path).delete() } }
     }
 
@@ -1440,7 +1528,10 @@ class CallDoctorViewModel(
                 val syncResp = api.syncPrescriptions(PrescriptionSyncRequest(prescriptions = payloads))
                 val syncBody = syncResp.body()
                 if (syncResp.isSuccessful && syncBody?.success == true) {
-                    state.rxPhotos.forEach { photo -> runCatching { File(photo.filePath).delete() } }
+                    // Delete submitted Rx photos from rx_vault so the same local photo cannot be submitted twice.
+                    withContext(Dispatchers.IO) {
+                        state.rxPhotos.forEach { photo -> runCatching { File(photo.filePath).delete() } }
+                    }
                     val doctorLabel = selectedCall.doctorName?.takeIf { it.isNotBlank() } ?: "Doctor"
                     val msg = syncBody.message?.takeIf { it.isNotBlank() }
                         ?: "Prescription captured for $doctorLabel."
@@ -1454,6 +1545,7 @@ class CallDoctorViewModel(
                         )
                     }
                     loadTodayCalls()
+                    loadRxVaultPhotos()
                 } else {
                     val errMsg = syncBody?.message ?: parseError(
                         syncResp.errorBody()?.string(),

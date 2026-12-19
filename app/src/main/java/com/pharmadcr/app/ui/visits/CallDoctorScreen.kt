@@ -1,13 +1,10 @@
 package com.pharmadcr.app.ui.visits
 
 import android.Manifest
-import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
-import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -89,7 +86,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -121,11 +117,11 @@ import com.pharmadcr.app.ui.components.SearchableSingleSelectDialog
 import com.pharmadcr.app.ui.components.ZoomableImageDialog
 import com.pharmadcr.app.ui.doctors.CreateDoctorDefaults
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
-import java.util.UUID
 import kotlin.math.roundToInt
 
 private sealed interface CallPicker {
@@ -157,24 +153,6 @@ fun CallDoctorScreen(
     var zoomPreviewPath by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
-    val coroutineScope = rememberCoroutineScope()
-
-    val pickRxGalleryLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            coroutineScope.launch {
-                val cachedPath = copyUriToCacheFile(context, uri)
-                if (!cachedPath.isNullOrBlank()) {
-                    viewModel.onRxPhotoCaptured(cachedPath)
-                } else {
-                    viewModel.setRxGalleryImportError(
-                        "Unable to load selected image from gallery. Please try another photo."
-                    )
-                }
-            }
-        }
-    }
 
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -342,11 +320,7 @@ fun CallDoctorScreen(
                         onOpenTodayCallPicker = viewModel::openTodayCallPickerDialog,
                         onRefreshTodayCalls = viewModel::loadTodayCalls,
                         onTakeRxPhoto = { activeCameraTarget = "RX_CAPTURE" },
-                        onPickRxFromGallery = {
-                            pickRxGalleryLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        },
+                        onOpenLocalVault = viewModel::openRxVaultDialog,
                         onPreviewPhoto = { path -> zoomPreviewPath = "Prescription Preview" to path },
                         onDeleteRxPhoto = viewModel::deleteRxPhoto,
                         onAddMedicineToPhoto = { photoId ->
@@ -385,6 +359,19 @@ fun CallDoctorScreen(
                 onRefresh = viewModel::loadTodayCalls,
                 onSelectCall = viewModel::selectTodayCall,
                 onDismiss = viewModel::closeTodayCallPickerDialog
+            )
+        }
+
+        // --- App-Private Local Rx Storage Dialog (Capture Rx Tab) ---
+        if (uiState.showRxVaultDialog) {
+            AppLocalRxVaultDialog(
+                isLoading = uiState.isLoadingRxVault,
+                photos = uiState.availableRxVaultPhotos,
+                onSelectPhoto = viewModel::attachRxVaultPhoto,
+                onPreviewPhoto = { path -> zoomPreviewPath = "Local Rx Preview" to path },
+                onDeletePhoto = viewModel::deleteRxVaultPhoto,
+                onRefresh = viewModel::loadRxVaultPhotos,
+                onDismiss = viewModel::closeRxVaultDialog
             )
         }
 
@@ -530,6 +517,7 @@ fun CallDoctorScreen(
         }
 
         // Render camera as a full-screen overlay so the underlying form stays mounted and preserves scroll position.
+        // Capture Rx writes straight to app-private rx_vault so unsubmitted photos persist without public gallery access.
         if (activeCameraTarget != null) {
             val isChamberNameplate = activeCameraTarget == "CHAMBER_NAMEPLATE"
             val isRxCapture = activeCameraTarget == "RX_CAPTURE"
@@ -542,6 +530,8 @@ fun CallDoctorScreen(
                     isChamberNameplate -> "Take a clear photo of the chamber nameplate"
                     else -> "Take a clear photo of the prescription"
                 },
+                outputDirName = if (isRxCapture) CallDoctorViewModel.RX_VAULT_DIR else "captures",
+                filePrefix = if (isRxCapture) "rx" else "capture",
                 onPhotoCaptured = { path ->
                     when {
                         isChamberNameplate -> viewModel.onNewChamberNameplateCaptured(path)
@@ -1025,7 +1015,7 @@ private fun CaptureRxTabContent(
     onOpenTodayCallPicker: () -> Unit,
     onRefreshTodayCalls: () -> Unit,
     onTakeRxPhoto: () -> Unit,
-    onPickRxFromGallery: () -> Unit,
+    onOpenLocalVault: () -> Unit,
     onPreviewPhoto: (String) -> Unit,
     onDeleteRxPhoto: (String) -> Unit,
     onAddMedicineToPhoto: (String) -> Unit,
@@ -1181,7 +1171,8 @@ private fun CaptureRxTabContent(
             }
         }
 
-        // Section 2: Prescription Photo * & Notes (Camera + Gallery + Mandatory Min-1 Medicine)
+        // Section 2: Prescription Photo * & Notes (In-App Camera + App-Private rx_vault + Min-1 Medicine)
+        // External device gallery access is intentionally blocked; only app-captured rx_vault photos are allowed.
         CompactSectionContainer(title = "Prescription Photo * & Notes") {
             CapturedRxPhotoListField(
                 label = "Prescription Photo *",
@@ -1189,7 +1180,8 @@ private fun CaptureRxTabContent(
                 photos = uiState.rxPhotos,
                 enabled = !uiState.isSubmittingRx,
                 onTakePhotoClick = onTakeRxPhoto,
-                onPickFromGalleryClick = onPickRxFromGallery,
+                localVaultButtonText = "Pick from App Local Photos (${uiState.availableRxVaultPhotos.size})",
+                onPickFromLocalVaultClick = onOpenLocalVault,
                 onPreviewPhoto = onPreviewPhoto,
                 onDeletePhoto = onDeleteRxPhoto,
                 onAddMedicineClick = onAddMedicineToPhoto,
@@ -1607,6 +1599,247 @@ private fun TodayCalledDoctorPickerDialog(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppLocalRxVaultDialog(
+    isLoading: Boolean,
+    photos: List<LocalRxVaultPhoto>,
+    onSelectPhoto: (String) -> Unit,
+    onPreviewPhoto: (String) -> Unit,
+    onDeletePhoto: (String) -> Unit,
+    onRefresh: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    // External device gallery access is intentionally blocked; only app-captured rx_vault photos are listed here.
+    val maxDialogHeight = with(LocalDensity.current) {
+        (LocalWindowInfo.current.containerSize.height * 0.82f).toDp()
+    }
+    val dateFormatter = remember { SimpleDateFormat("dd-MM-yyyy hh:mm a", Locale.US) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .wrapContentHeight()
+                .heightIn(max = maxDialogHeight),
+            shape = RoundedCornerShape(8.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 2.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .wrapContentHeight()
+                    .padding(12.dp)
+            ) {
+                Text(
+                    text = "App Local Rx Photos",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 4.dp)
+                )
+
+                Text(
+                    text = "Available in app storage : ${photos.size}",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 10.dp)
+                )
+
+                when {
+                    isLoading && photos.isEmpty() -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 28.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator()
+                        }
+                    }
+
+                    photos.isEmpty() -> {
+                        Text(
+                            text = "No unsubmitted local Rx photos saved yet.\nUse \"Take Photo\" to capture prescriptions into app-private storage.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 24.dp, horizontal = 12.dp)
+                        )
+                    }
+
+                    else -> {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f, fill = false),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(vertical = 2.dp)
+                        ) {
+                            items(photos, key = { it.filePath }) { vaultPhoto ->
+                                val capturedAtText = remember(vaultPhoto.capturedAtMillis) {
+                                    dateFormatter.format(Date(vaultPhoto.capturedAtMillis))
+                                }
+                                VaultPhotoRowCard(
+                                    photo = vaultPhoto,
+                                    capturedAtText = capturedAtText,
+                                    onSelect = { onSelectPhoto(vaultPhoto.filePath) },
+                                    onPreview = { onPreviewPhoto(vaultPhoto.filePath) },
+                                    onDelete = { onDeletePhoto(vaultPhoto.filePath) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onRefresh) {
+                        Text("Refresh")
+                    }
+                    Button(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.height(38.dp)
+                    ) {
+                        Text(
+                            text = "Close",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VaultPhotoRowCard(
+    photo: LocalRxVaultPhoto,
+    capturedAtText: String,
+    onSelect: () -> Unit,
+    onPreview: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val bitmap by produceState<ImageBitmap?>(initialValue = null, photo.filePath, photo.capturedAtMillis) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val options = BitmapFactory.Options().apply { inSampleSize = 4 }
+                BitmapFactory.decodeFile(photo.filePath, options)?.asImageBitmap()
+            }.getOrNull()
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onSelect)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .size(72.dp)
+                    .clickable(onClick = onPreview)
+            ) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    if (bitmap != null) {
+                        Image(
+                            bitmap = bitmap!!,
+                            contentDescription = "Saved Local Rx Thumbnail",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(6.dp))
+                        )
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(4.dp)
+                            .size(22.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Outlined.ZoomIn,
+                                contentDescription = "Preview Photo",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = capturedAtText,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = photo.fileName,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "Tap to attach to Rx",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            IconButton(
+                onClick = onDelete,
+                modifier = Modifier.size(34.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Delete,
+                    contentDescription = "Delete Local Rx Photo",
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
     }
@@ -2910,7 +3143,8 @@ private fun CapturedRxPhotoListField(
     photos: List<CapturedRxPhoto>,
     enabled: Boolean,
     onTakePhotoClick: () -> Unit,
-    onPickFromGalleryClick: (() -> Unit)? = null,
+    localVaultButtonText: String? = null,
+    onPickFromLocalVaultClick: (() -> Unit)? = null,
     onPreviewPhoto: (String) -> Unit,
     onDeletePhoto: (String) -> Unit,
     onAddMedicineClick: (String) -> Unit,
@@ -2928,85 +3162,51 @@ private fun CapturedRxPhotoListField(
             color = MaterialTheme.colorScheme.primary
         )
 
-        if (onPickFromGalleryClick != null) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Button(
-                    onClick = onTakePhotoClick,
-                    enabled = enabled,
-                    shape = RoundedCornerShape(4.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    ),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.PhotoCamera,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = buttonText,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+        Button(
+            onClick = onTakePhotoClick,
+            enabled = enabled,
+            shape = RoundedCornerShape(4.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.PhotoCamera,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = buttonText,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
 
-                OutlinedButton(
-                    onClick = onPickFromGalleryClick,
-                    enabled = enabled,
-                    shape = RoundedCornerShape(4.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.PhotoLibrary,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Pick from Gallery",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-        } else {
-            Button(
-                onClick = onTakePhotoClick,
+        if (onPickFromLocalVaultClick != null && !localVaultButtonText.isNullOrBlank()) {
+            OutlinedButton(
+                onClick = onPickFromLocalVaultClick,
                 enabled = enabled,
                 shape = RoundedCornerShape(4.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                ),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(44.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.PhotoCamera,
+                    imageVector = Icons.Outlined.PhotoLibrary,
                     contentDescription = null,
                     modifier = Modifier.size(20.dp)
                 )
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = buttonText,
+                    text = localVaultButtonText,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
@@ -3368,22 +3568,4 @@ private fun formatTodayCallDoctorName(call: MpoCallItemDto): String {
         raw.startsWith("DR.") -> raw
         else -> "DR. $raw"
     }
-}
-
-private suspend fun copyUriToCacheFile(context: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
-    runCatching {
-        val outFile = File(context.cacheDir, "rx_gallery_${UUID.randomUUID()}.jpg")
-        val copied = context.contentResolver.openInputStream(uri)?.use { input ->
-            outFile.outputStream().use { output ->
-                input.copyTo(output)
-            }
-            true
-        } ?: false
-        if (copied && outFile.exists() && outFile.length() > 0L) {
-            outFile.absolutePath
-        } else {
-            runCatching { outFile.delete() }
-            null
-        }
-    }.getOrNull()
 }
