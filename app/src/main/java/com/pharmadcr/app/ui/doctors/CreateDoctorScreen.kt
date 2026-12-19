@@ -415,13 +415,25 @@ fun CreateDoctorScreen(
                     )
                 }
 
-                CompactDialogSelectorBox(
-                    label = "Degree *",
-                    value = uiState.degree,
-                    placeholder = "Select Degree",
-                    enabled = !uiState.isPersonalLocked,
-                    onClick = { activePicker = ActivePicker.Degree }
-                )
+                if (uiState.isQualified) {
+                    CompactDropdownSelectorBox(
+                        label = "Degree *",
+                        selectedValue = uiState.degree,
+                        options = viewModel.availableDegrees(),
+                        onOptionSelected = viewModel::onDegreeSelected,
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !uiState.isPersonalLocked,
+                        placeholder = "Select Degree"
+                    )
+                } else {
+                    CompactDialogSelectorBox(
+                        label = "Degree *",
+                        value = uiState.degree,
+                        placeholder = "Select Degree",
+                        enabled = !uiState.isPersonalLocked,
+                        onClick = { activePicker = ActivePicker.Degree }
+                    )
+                }
 
                 if (uiState.isQualified) {
                     CompactDialogSelectorBox(
@@ -1296,7 +1308,8 @@ private fun CompactDropdownSelectorBox(
     options: List<String>,
     onOptionSelected: (String) -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    placeholder: String = "Select"
 ) {
     var expanded by remember { mutableStateOf(false) }
 
@@ -1335,7 +1348,7 @@ private fun CompactDropdownSelectorBox(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = selectedValue.ifBlank { "Select" },
+                        text = selectedValue.ifBlank { placeholder },
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (selectedValue.isBlank()) {
                             MaterialTheme.colorScheme.onSurfaceVariant

@@ -12,7 +12,8 @@ import java.lang.reflect.Type
 data class MasterReferenceResponse(
     @SerializedName("success") val success: Boolean = false,
     @SerializedName("message") val message: String? = null,
-    @SerializedName("morning_institutes") val morningInstitutes: List<MorningInstituteDto>? = emptyList(),
+    @SerializedName(value = "morning_institutes", alternate = ["MORNING_INSTITUTES", "institutes", "INSTITUTES"])
+    val morningInstitutes: List<MorningInstituteDto>? = emptyList(),
     @SerializedName("territories") val territories: List<TerritoryReferenceDto>? = emptyList(),
     @SerializedName("products") val products: List<ReferenceProductDto>? = emptyList(),
     @SerializedName(value = "promotional_items", alternate = ["gift_items", "gifts"])
@@ -37,7 +38,8 @@ data class MasterReferenceResponse(
 }
 
 data class MasterReferenceDataDto(
-    @SerializedName("morning_institutes") val morningInstitutes: List<MorningInstituteDto>? = emptyList(),
+    @SerializedName(value = "morning_institutes", alternate = ["MORNING_INSTITUTES", "institutes", "INSTITUTES"])
+    val morningInstitutes: List<MorningInstituteDto>? = emptyList(),
     @SerializedName("territories") val territories: List<TerritoryReferenceDto>? = emptyList(),
     @SerializedName("products") val products: List<ReferenceProductDto>? = emptyList(),
     @SerializedName(value = "promotional_items", alternate = ["gift_items", "gifts"])
@@ -47,13 +49,16 @@ data class MasterReferenceDataDto(
 
 @JsonAdapter(MorningInstituteDeserializer::class)
 data class MorningInstituteDto(
-    @SerializedName(value = "institute_id", alternate = ["id", "INSTITUTE_ID"])
+    @SerializedName(value = "institute_id", alternate = ["id", "INSTITUTE_ID", "ID"])
     val instituteId: Int? = null,
-    @SerializedName(value = "institute_name", alternate = ["name", "title", "INSTITUTE_NAME"])
+    @SerializedName(
+        value = "name",
+        alternate = ["NAME", "institute_name", "INSTITUTE_NAME", "hospital_name", "HOSPITAL_NAME", "title", "TITLE"]
+    )
     val instituteName: String? = null,
-    @SerializedName(value = "short_name", alternate = ["code", "SHORT_NAME"])
+    @SerializedName(value = "short_name", alternate = ["code", "SHORT_NAME", "CODE", "acronym", "ACRONYM"])
     val shortName: String? = null,
-    @SerializedName(value = "location", alternate = ["address", "city", "LOCATION"])
+    @SerializedName(value = "address", alternate = ["ADDRESS", "location", "LOCATION", "city", "CITY"])
     val location: String? = null
 ) {
     val displayName: String
@@ -289,13 +294,31 @@ internal class MorningInstituteDeserializer : JsonDeserializer<MorningInstituteD
     ): MorningInstituteDto {
         if (json == null || json.isJsonNull) return MorningInstituteDto()
         if (json.isJsonPrimitive) {
-            return MorningInstituteDto(instituteName = json.asString)
+            return MorningInstituteDto(instituteName = json.asString.trim())
         }
         val obj = json.asJsonObject
-        val id = obj.firstInt("institute_id", "id", "INSTITUTE_ID")
-        val name = obj.firstString("institute_name", "name", "title", "INSTITUTE_NAME")
-        val shortName = obj.firstString("short_name", "code", "SHORT_NAME")
-        val location = obj.firstString("location", "address", "city", "LOCATION")
+        val id = obj.firstIntIgnoreCase("institute_id", "id", "instituteId")
+        val name = obj.firstStringIgnoreCase(
+            "name",
+            "institute_name",
+            "hospital_name",
+            "title",
+            "institute",
+            "instituteName",
+            "hospitalName",
+            "display_name",
+            "label"
+        )
+        val shortName = obj.firstStringIgnoreCase("short_name", "shortName", "code", "acronym", "alias")
+        val location = obj.firstStringIgnoreCase(
+            "address",
+            "location",
+            "city",
+            "district",
+            "area",
+            "institute_address",
+            "hospital_address"
+        )
         return MorningInstituteDto(
             instituteId = id,
             instituteName = name,
@@ -304,19 +327,23 @@ internal class MorningInstituteDeserializer : JsonDeserializer<MorningInstituteD
         )
     }
 
-    private fun com.google.gson.JsonObject.firstString(vararg keys: String): String? {
+    private fun com.google.gson.JsonObject.firstStringIgnoreCase(vararg keys: String): String? {
         for (k in keys) {
-            val el = get(k)
-            if (el != null && !el.isJsonNull && el.isJsonPrimitive) return el.asString
+            val match = entrySet().firstOrNull { it.key.equals(k, ignoreCase = true) }?.value
+            if (match != null && !match.isJsonNull && match.isJsonPrimitive) {
+                val value = match.asString.trim()
+                if (value.isNotEmpty()) return value
+            }
         }
         return null
     }
 
-    private fun com.google.gson.JsonObject.firstInt(vararg keys: String): Int? {
+    private fun com.google.gson.JsonObject.firstIntIgnoreCase(vararg keys: String): Int? {
         for (k in keys) {
-            val el = get(k)
-            if (el != null && !el.isJsonNull && el.isJsonPrimitive) {
-                return runCatching { el.asInt }.getOrNull()
+            val match = entrySet().firstOrNull { it.key.equals(k, ignoreCase = true) }?.value
+            if (match != null && !match.isJsonNull && match.isJsonPrimitive) {
+                val parsed = runCatching { match.asInt }.getOrNull()
+                if (parsed != null) return parsed
             }
         }
         return null

@@ -340,25 +340,44 @@ class CreateDoctorViewModel(
 
     // --- Section 2: Qualification & Auto-Class ---
 
+    private fun isNaInstitute(inst: MorningInstituteDto): Boolean {
+        val normName = inst.displayName
+            .replace("/", "")
+            .replace("-", "")
+            .replace(".", "")
+            .replace(" ", "")
+            .lowercase()
+        val normShort = inst.shortName.orEmpty()
+            .replace("/", "")
+            .replace(".", "")
+            .replace(" ", "")
+            .lowercase()
+        return normName == "na" ||
+            normName == "privatechamberonly" ||
+            normName.startsWith("na(") ||
+            normShort == "na"
+    }
+
     fun morningInstituteSelectItems(): List<SearchableSelectItem> {
         val list = _uiState.value.morningInstitutes
-        val naEntry = list.firstOrNull {
-            it.displayName.replace("/", "").replace(" ", "").equals("NA", ignoreCase = true)
-        }
+        val naEntry = list.firstOrNull(::isNaInstitute)
         val pinnedNa = SearchableSelectItem(
             title = "N/A",
             subtitle = naEntry?.location?.takeIf { it.isNotBlank() } ?: "Private Chamber Only",
             keywords = "NA N/A Private Chamber Only"
         )
-        val others = list.filterNot {
-            it.displayName.replace("/", "").replace(" ", "").equals("NA", ignoreCase = true)
-        }.map { inst ->
-            SearchableSelectItem(
-                title = inst.displayName,
-                subtitle = inst.location,
-                keywords = buildInstituteAliases(inst)
-            )
-        }
+        val others = list
+            .asSequence()
+            .filterNot(::isNaInstitute)
+            .distinctBy { it.displayName.trim().lowercase() }
+            .map { inst ->
+                SearchableSelectItem(
+                    title = inst.displayName,
+                    subtitle = inst.location,
+                    keywords = buildInstituteAliases(inst)
+                )
+            }
+            .toList()
         return listOf(pinnedNa) + others
     }
 
