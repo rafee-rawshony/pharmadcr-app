@@ -296,6 +296,7 @@ fun CallDoctorScreen(
                         onSelectChamber = viewModel::selectChamber,
                         onOpenCreateChamber = viewModel::openCreateChamberModal,
                         onVisitShiftSelected = viewModel::onVisitShiftSelected,
+                        onToggleWorkWith = viewModel::toggleWorkWith,
                         onToggleChamberBrandChip = viewModel::toggleChamberBrandChip,
                         onOpenCallBrandPicker = { idx -> activePicker = CallPicker.CallTargetBrand(idx) },
                         onAddMoreCallBrand = viewModel::addMoreBrandSlot,
@@ -613,6 +614,7 @@ private fun DoctorCallTabContent(
     onSelectChamber: (DoctorChamberDto) -> Unit,
     onOpenCreateChamber: () -> Unit,
     onVisitShiftSelected: (String) -> Unit,
+    onToggleWorkWith: (String) -> Unit,
     onToggleChamberBrandChip: (String) -> Unit,
     onOpenCallBrandPicker: (Int) -> Unit,
     onAddMoreCallBrand: () -> Unit,
@@ -728,6 +730,77 @@ private fun DoctorCallTabContent(
                 enabled = !uiState.isSubmitting,
                 onOptionSelected = onVisitShiftSelected
             )
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Work With *",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    CallDoctorUiState.WORK_WITH_OPTIONS.forEach { role ->
+                        val selected = uiState.selectedWorkWith.contains(role)
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            },
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant
+                                }
+                            ),
+                            modifier = Modifier.clickable(enabled = !uiState.isSubmitting) {
+                                onToggleWorkWith(role)
+                            }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                if (selected) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Check,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                                Text(
+                                    text = role,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (uiState.selectedWorkWith.isEmpty()) {
+                    Text(
+                        text = "Select at least 1 *",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
 
             val chamberBrands = uiState.selectedChamber?.targetBrands
                 .orEmpty()

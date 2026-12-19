@@ -294,6 +294,9 @@ data class MpoCallItemDto(
     val rxCount: Int? = null,
     @SerializedName(value = "prescriptions", alternate = ["rx_items", "PRESCRIPTIONS"])
     val prescriptions: List<JsonElement>? = null,
+    @JsonAdapter(FlexibleStringListAdapter::class)
+    @SerializedName(value = "work_with", alternate = ["WORK_WITH"])
+    val workWith: List<String>? = emptyList(),
     @SerializedName(value = "remarks", alternate = ["notes", "REMARKS"])
     val remarks: String? = null,
     @SerializedName(value = "status", alternate = ["STATUS"])
@@ -400,7 +403,14 @@ internal class FlexibleStringListAdapter : JsonDeserializer<List<String>> {
     ): List<String> {
         if (json == null || json.isJsonNull) return emptyList()
         if (json.isJsonPrimitive) {
-            return json.asString.split(",")
+            val raw = json.asString.trim()
+            if (raw.startsWith("[") && raw.endsWith("]")) {
+                val parsedArray = runCatching { com.google.gson.JsonParser.parseString(raw) }.getOrNull()
+                if (parsedArray != null && parsedArray.isJsonArray) {
+                    return deserialize(parsedArray, typeOfT, context)
+                }
+            }
+            return raw.split(",")
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
         }

@@ -107,6 +107,7 @@ data class CallDoctorUiState(
     // Tab 1: Doctor Call state
     val selectedDoctor: DoctorSearchItemDto? = null,
     val visitShift: String = defaultShiftForTimeOfDay(),
+    val selectedWorkWith: List<String> = emptyList(),
     val chambers: List<DoctorChamberDto> = emptyList(),
     val isRefreshingChambers: Boolean = false,
     val selectedChamber: DoctorChamberDto? = null,
@@ -193,7 +194,7 @@ data class CallDoctorUiState(
             return rxVaultPhotos.filterNot { it.filePath in attachedPaths }
         }
 
-    // Enforce approved chamber, <= 50m GPS accuracy, <= 50m chamber geofence (when pin exists), shift, and >= 1 tagged Rx photo.
+    // Enforce approved chamber, shift, >= 1 Work With, <= 50m GPS accuracy, <= 50m chamber geofence (when pin exists), and >= 1 tagged Rx photo.
     val canSubmitCall: Boolean
         get() {
             val chamberApproved = selectedChamber?.status?.equals("APPROVED", ignoreCase = true) == true
@@ -202,6 +203,7 @@ data class CallDoctorUiState(
                 selectedChamber != null &&
                 chamberApproved &&
                 visitShift.isNotBlank() &&
+                selectedWorkWith.isNotEmpty() &&
                 isGpsAcceptable &&
                 isWithinChamberRange &&
                 allCallRxTagged
@@ -240,6 +242,12 @@ data class CallDoctorUiState(
 
     companion object {
         val CALL_SHIFTS = listOf("Morning", "Evening")
+        val WORK_WITH_OPTIONS = listOf(
+            "Area Manager",
+            "Regional Manager",
+            "General Head",
+            "National Sales Manager"
+        )
 
         fun defaultShiftForTimeOfDay(): String {
             val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
@@ -516,6 +524,18 @@ class CallDoctorViewModel(
 
     fun onVisitShiftSelected(shift: String) {
         _uiState.update { it.copy(visitShift = shift) }
+    }
+
+    fun toggleWorkWith(role: String) {
+        _uiState.update { state ->
+            val current = state.selectedWorkWith
+            val updated = if (current.contains(role)) {
+                current - role
+            } else {
+                current + role
+            }
+            state.copy(selectedWorkWith = updated, submitError = null)
+        }
     }
 
     fun selectChamber(chamber: DoctorChamberDto) {
@@ -1292,6 +1312,12 @@ class CallDoctorViewModel(
             }
             return
         }
+        if (state.selectedWorkWith.isEmpty()) {
+            _uiState.update {
+                it.copy(submitError = "Please select at least 1 'Work With' person.")
+            }
+            return
+        }
         if (state.prescriptionPhotos.isNotEmpty() && state.prescriptionPhotos.any { it.taggedProducts.isEmpty() }) {
             _uiState.update {
                 it.copy(submitError = "Please tag at least 1 medicine for every prescription photo.")
@@ -1355,6 +1381,7 @@ class CallDoctorViewModel(
                     "doctor_id" to doctor.doctorId.toString().asTextBody(),
                     "chamber_id" to chamber.chamberId.toString().asTextBody(),
                     "visit_shift" to state.visitShift.trim().asTextBody(),
+                    "work_with" to gson.toJson(state.selectedWorkWith).asTextBody(),
                     "target_brands" to gson.toJson(
                         state.targetBrands.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
                     ).asTextBody(),
@@ -1394,6 +1421,7 @@ class CallDoctorViewModel(
                     _uiState.update {
                         it.copy(
                             isSubmitting = false,
+                            selectedWorkWith = emptyList(),
                             submitSuccessMessage = body.message?.takeIf { msg -> msg.isNotBlank() }
                                 ?: "Doctor call submitted successfully."
                         )

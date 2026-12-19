@@ -680,6 +680,15 @@ private fun TodayCallCard(
                 )
             }
 
+            val workWithList = call.workWith.orEmpty().map { it.trim() }.filter { it.isNotEmpty() }
+            if (workWithList.isNotEmpty()) {
+                Text(
+                    text = "Work with: ${workWithList.joinToString(", ")}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
             val timeAndGps = listOfNotNull(
                 call.visitTime?.takeIf { it.isNotBlank() } ?: call.visitDate?.takeIf { it.isNotBlank() },
                 call.gpsAccuracyMeters?.let { "GPS ±${it.roundToInt()}m" },
