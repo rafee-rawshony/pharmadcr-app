@@ -125,7 +125,9 @@ fun MainShellScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
-    if (showCreateDoctor) {
+    val isAdminRole = session.role.trim().equals("ADMIN", ignoreCase = true)
+
+    if (showCreateDoctor && !isAdminRole) {
         val createViewModel: CreateDoctorViewModel = viewModel(
             key = "create_doctor_$createFlowSeed",
             factory = CreateDoctorViewModel.Factory(
@@ -139,13 +141,14 @@ fun MainShellScreen(
             onBackClick = { showCreateDoctor = false },
             onDoctorSubmitted = { message ->
                 showCreateDoctor = false
+                homeViewModel.refreshPendingApprovalsCount()
                 scope.launch { snackbarHostState.showSnackbar(message) }
             }
         )
         return
     }
 
-    if (showCallDoctor) {
+    if (showCallDoctor && !isAdminRole) {
         val callViewModel: CallDoctorViewModel = viewModel(
             key = "call_doctor_$callFlowSeed",
             factory = CallDoctorViewModel.Factory(
@@ -301,6 +304,11 @@ private fun HomeTabContent(
     onRetryCalls: () -> Unit,
     onPreviewPhoto: (String) -> Unit
 ) {
+    // Role-based Home layout: MPO shows actions + Today's Calls; MANAGER adds Pending Approvals above actions;
+    // ADMIN shows only Basic Info + Pending Approvals (hiding Create/Call Doctor and Today's Calls).
+    val isAdmin = session.role.trim().equals("ADMIN", ignoreCase = true)
+    val isApprover = ApprovalsViewModel.isApproverRole(session.role)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -308,7 +316,7 @@ private fun HomeTabContent(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Compact MPO Basic Info Card
+        // Compact Role-Based Basic Info Card
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(14.dp),
@@ -347,6 +355,7 @@ private fun HomeTabContent(
                 }
 
                 val metaItems = listOfNotNull(
+                    if (isApprover && session.role.isNotBlank()) "Role: ${session.role.trim().uppercase()}" else null,
                     session.territoryName.takeIf { it.isNotBlank() }?.let { "Territory: $it" },
                     session.managerName.takeIf { it.isNotBlank() }?.let { "Manager: $it" }
                 )
@@ -360,42 +369,8 @@ private fun HomeTabContent(
             }
         }
 
-        // Primary Actions: Create a Doctor & Call a Doctor
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Max),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Button(
-                onClick = onCreateDoctorClick,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .height(54.dp),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Icon(Icons.Outlined.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Create a Doctor", maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-
-            FilledTonalButton(
-                onClick = onCallDoctorClick,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .height(54.dp),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Icon(Icons.Outlined.MedicalServices, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Call a Doctor", maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-
-        // Role-gated dashboard entry: strictly visible to MANAGER and ADMIN, hidden for MPO.
-        if (ApprovalsViewModel.isApproverRole(session.role)) {
+        // Prominent Pending Approvals entry for MANAGER (above actions) and ADMIN (primary Home section).
+        if (isApprover) {
             Surface(
                 shape = RoundedCornerShape(6.dp),
                 color = MaterialTheme.colorScheme.surface,
@@ -479,78 +454,142 @@ private fun HomeTabContent(
             }
         }
 
-        // Today's Calls Header + Count Badge
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Today's Calls",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = MaterialTheme.colorScheme.secondaryContainer
-            ) {
-                Text(
-                    text = "${homeUiState.calls.size} Calls",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                )
+        if (isAdmin) {
+            if (homeUiState.isLoading) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
-        }
 
-        if (homeUiState.isLoading) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-        }
-
-        homeUiState.errorMessage?.let { error ->
-            Surface(
-                color = MaterialTheme.colorScheme.errorContainer,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier.padding(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+            homeUiState.errorMessage?.let { error ->
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = error,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(onClick = onRetryCalls) {
-                        Text("Retry")
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = error,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = onRetryCalls) {
+                            Text("Retry")
+                        }
                     }
                 }
             }
-        }
+        } else {
+            // Primary Actions: Create a Doctor & Call a Doctor (MPO and MANAGER only)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Button(
+                    onClick = onCreateDoctorClick,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .height(54.dp),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.Outlined.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Create a Doctor", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
 
-        if (!homeUiState.isLoading && homeUiState.calls.isEmpty() && homeUiState.errorMessage == null) {
-            Card(
+                FilledTonalButton(
+                    onClick = onCallDoctorClick,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .height(54.dp),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.Outlined.MedicalServices, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Call a Doctor", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+
+            // Today's Calls Header + Count Badge
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "No calls logged today yet. Tap \"Call a Doctor\" to submit your first visit.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(16.dp)
+                    text = "Today's Calls",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
                 )
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.secondaryContainer
+                ) {
+                    Text(
+                        text = "${homeUiState.calls.size} Calls",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
             }
-        } else {
-            homeUiState.calls.forEach { call ->
-                TodayCallCard(
-                    call = call,
-                    onPreviewPhoto = onPreviewPhoto
-                )
+
+            if (homeUiState.isLoading) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+
+            homeUiState.errorMessage?.let { error ->
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = error,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(onClick = onRetryCalls) {
+                            Text("Retry")
+                        }
+                    }
+                }
+            }
+
+            if (!homeUiState.isLoading && homeUiState.calls.isEmpty() && homeUiState.errorMessage == null) {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                ) {
+                    Text(
+                        text = "No calls logged today yet. Tap \"Call a Doctor\" to submit your first visit.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            } else {
+                homeUiState.calls.forEach { call ->
+                    TodayCallCard(
+                        call = call,
+                        onPreviewPhoto = onPreviewPhoto
+                    )
+                }
             }
         }
 

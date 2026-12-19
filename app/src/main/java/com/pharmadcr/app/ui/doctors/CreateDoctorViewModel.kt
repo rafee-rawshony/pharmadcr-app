@@ -1142,7 +1142,8 @@ class CreateDoctorViewModel(
                     _uiState.update {
                         it.copy(
                             isSubmitting = false,
-                            submitSuccessMessage = body.message ?: "Doctor proposal submitted successfully."
+                            submitSuccessMessage = body.message?.takeIf { msg -> msg.isNotBlank() }
+                                ?: "Doctor proposal submitted successfully."
                         )
                     }
                 } else {

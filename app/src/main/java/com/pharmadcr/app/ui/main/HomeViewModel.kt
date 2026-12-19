@@ -28,16 +28,27 @@ class HomeViewModel(
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
+    private val isAdmin: Boolean
+        get() = userRole.trim().equals("ADMIN", ignoreCase = true)
+
+    private val isApprover: Boolean
+        get() = ApprovalsViewModel.isApproverRole(userRole)
+
     init {
         refreshAll()
     }
 
     fun loadTodayCalls() {
+        // Role-based Home data loading: ADMIN skips Today's Calls, MPO skips pending approvals, and MANAGER loads both.
+        if (isAdmin) {
+            refreshPendingApprovalsCount()
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             try {
                 val callsDeferred = async { api.getMpoCalls(todayOnly = true) }
-                val pendingDeferred = if (ApprovalsViewModel.isApproverRole(userRole)) {
+                val pendingDeferred = if (isApprover) {
                     async { runCatching { api.getPendingDoctorRequests() }.getOrNull() }
                 } else {
                     null
@@ -79,7 +90,7 @@ class HomeViewModel(
     }
 
     fun refreshPendingApprovalsCount() {
-        if (!ApprovalsViewModel.isApproverRole(userRole)) return
+        if (!isApprover) return
         viewModelScope.launch {
             val response = runCatching { api.getPendingDoctorRequests() }.getOrNull()
             val body = response?.takeIf { it.isSuccessful }?.body() ?: return@launch
@@ -92,9 +103,38 @@ class HomeViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             try {
+                if (isAdmin) {
+                    val refDeferred = async { runCatching { api.getMasterReference() }.getOrNull() }
+                    val pendingDeferred = async { api.getPendingDoctorRequests() }
+
+                    refDeferred.await()
+                    val pendingResponse = pendingDeferred.await()
+                    val pendingBody = pendingResponse.body()
+                    if (pendingResponse.isSuccessful && pendingBody != null) {
+                        val count = ApprovalsViewModel.extractPendingItems(pendingBody).size
+                        _uiState.update { state ->
+                            state.copy(
+                                isLoading = false,
+                                calls = emptyList(),
+                                pendingApprovalsCount = count
+                            )
+                        }
+                    } else {
+                        _uiState.update { state ->
+                            state.copy(
+                                isLoading = false,
+                                calls = emptyList(),
+                                errorMessage = pendingBody?.message
+                                    ?: "Failed to load pending approvals (${pendingResponse.code()})."
+                            )
+                        }
+                    }
+                    return@launch
+                }
+
                 val callsDeferred = async { api.getMpoCalls(todayOnly = true) }
                 val refDeferred = async { runCatching { api.getMasterReference() }.getOrNull() }
-                val pendingDeferred = if (ApprovalsViewModel.isApproverRole(userRole)) {
+                val pendingDeferred = if (isApprover) {
                     async { runCatching { api.getPendingDoctorRequests() }.getOrNull() }
                 } else {
                     null
