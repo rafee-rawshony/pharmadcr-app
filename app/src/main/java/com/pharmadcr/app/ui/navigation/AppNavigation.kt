@@ -6,7 +6,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -16,29 +15,15 @@ import com.pharmadcr.app.ui.auth.AuthViewModel
 import com.pharmadcr.app.ui.auth.ChangePasswordScreen
 import com.pharmadcr.app.ui.auth.LoginScreen
 import com.pharmadcr.app.ui.auth.SessionState
-import com.pharmadcr.app.ui.doctors.AddDoctorViewModel
-import com.pharmadcr.app.ui.doctors.DoctorsViewModel
 import com.pharmadcr.app.ui.main.HomeViewModel
 import com.pharmadcr.app.ui.main.MainShellScreen
-import com.pharmadcr.app.ui.prescriptions.PrescriptionViewModel
-import com.pharmadcr.app.ui.sync.SyncViewModel
-import com.pharmadcr.app.ui.visits.VisitViewModel
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 
-@Suppress("UNUSED_PARAMETER")
 @Composable
 fun AppNavigation(
-    authViewModel: AuthViewModel,
-    syncViewModel: SyncViewModel,
-    doctorsViewModel: DoctorsViewModel,
-    addDoctorViewModel: AddDoctorViewModel,
-    visitViewModel: VisitViewModel,
-    prescriptionViewModel: PrescriptionViewModel
+    authViewModel: AuthViewModel
 ) {
     val sessionState by authViewModel.sessionState.collectAsState()
     val authUiState by authViewModel.uiState.collectAsState()
-    val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val app = context.applicationContext as PharmaDcrApp
 
@@ -68,9 +53,6 @@ fun AppNavigation(
                     authViewModel.changePassword(current, newPwd, confirm)
                 },
                 onLogoutClick = {
-                    scope.launch(Dispatchers.IO) {
-                        app.database.clearAllTables()
-                    }
                     authViewModel.logout()
                 },
                 onClearError = authViewModel::clearError
@@ -95,9 +77,6 @@ fun AppNavigation(
                 onChangePassword = authViewModel::changePassword,
                 onClearAuthError = authViewModel::clearError,
                 onLogoutClick = {
-                    scope.launch(Dispatchers.IO) {
-                        app.database.clearAllTables()
-                    }
                     authViewModel.logout()
                 }
             )

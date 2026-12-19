@@ -8,12 +8,6 @@ data class ApiErrorResponse(
     @SerializedName("message") val message: String? = null
 )
 
-data class HealthResponse(
-    @SerializedName("status") val status: String,
-    @SerializedName("message") val message: String,
-    @SerializedName("doctors_count") val doctorsCount: Int? = null
-)
-
 data class LoginRequest(
     @SerializedName("username") val username: String,
     @SerializedName("password") val password: String
