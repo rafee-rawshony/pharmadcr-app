@@ -164,8 +164,17 @@ object CreateDoctorDefaults {
             .orEmpty()
     }
 
+    fun allSpecialtiesForDegree(degree: String): List<String> {
+        val map = when {
+            degree.equals("MBBS", ignoreCase = true) -> MBBS_SPECIALTY_MAP
+            degree.equals("BDS", ignoreCase = true) -> BDS_SPECIALTY_MAP
+            else -> return emptyList()
+        }
+        return map.values.flatten().distinct()
+    }
+
     fun specialtiesFor(degree: String, specializedDegrees: List<String>): List<String> {
-        if (specializedDegrees.isEmpty()) return emptyList()
+        if (specializedDegrees.isEmpty()) return allSpecialtiesForDegree(degree)
         return specializedDegrees
             .flatMap { specialtiesFor(degree, it) }
             .distinct()
@@ -658,7 +667,7 @@ class CreateDoctorViewModel(
                 val allowedSpecialized = CreateDoctorDefaults.specializedDegreesFor(degree)
                 val retainedSpecialized = state.specializeDegrees.filter { chosen ->
                     allowedSpecialized.any { it.equals(chosen, ignoreCase = true) }
-                }
+                }.take(2)
                 val allowedSpecialties = CreateDoctorDefaults.specialtiesFor(degree, retainedSpecialized)
                 val retainedSpecialty = if (
                     state.specialty.isNotBlank() &&
@@ -697,30 +706,31 @@ class CreateDoctorViewModel(
         _uiState.update { it.copy(specialty = specialty) }
     }
 
-    fun onSpecializeDegreeSelected(specializedDegree: String) {
+    fun onSpecializeDegreesSelected(degrees: List<String>) {
         if (_uiState.value.isPersonalLocked) return
         _uiState.update { state ->
-            val selectedList = listOf(specializedDegree)
-            val allowedSpecialties = CreateDoctorDefaults.specialtiesFor(state.degree, selectedList)
-            val updatedSpecialty = when {
-                state.specialty.isNotBlank() &&
-                    allowedSpecialties.any { it.equals(state.specialty, ignoreCase = true) } -> state.specialty
-                allowedSpecialties.size == 1 -> allowedSpecialties.first()
-                else -> ""
+            val hasNone = degrees.any {
+                it.equals(CreateDoctorDefaults.GENERAL_NONE_SPECIALIZED_DEGREE, ignoreCase = true)
             }
-            val hasRealSpecialized = !specializedDegree.equals(
-                CreateDoctorDefaults.GENERAL_NONE_SPECIALIZED_DEGREE,
-                ignoreCase = true
-            )
-            // Real postgraduate degrees elevate Class to A; "General / None" keeps Class B.
+            // Allow up to 2 specialized degrees; "General / None" is mutually exclusive with postgraduate degrees.
+            val cleaned = if (hasNone && degrees.size > 1) {
+                degrees.filterNot {
+                    it.equals(CreateDoctorDefaults.GENERAL_NONE_SPECIALIZED_DEGREE, ignoreCase = true)
+                }.distinct().take(2)
+            } else {
+                degrees.distinct().take(2)
+            }
+            val hasRealSpecialized = cleaned.any {
+                !it.equals(CreateDoctorDefaults.GENERAL_NONE_SPECIALIZED_DEGREE, ignoreCase = true)
+            }
+            // Real postgraduate degrees elevate Class to A; "General / None" or empty keeps Class B.
             val newClass = when {
                 !state.isQualified -> "C"
                 hasRealSpecialized -> "A"
                 else -> "B"
             }
             state.copy(
-                specializeDegrees = selectedList,
-                specialty = updatedSpecialty,
+                specializeDegrees = cleaned,
                 doctorClass = newClass
             )
         }
@@ -1318,16 +1328,16 @@ class CreateDoctorViewModel(
         val textType = "text/plain".toMediaType()
         fun String.asTextBody(): RequestBody = toRequestBody(textType)
 
-        val backendSpecializeDegrees = state.specializeDegrees.filterNot {
-            it.equals(CreateDoctorDefaults.GENERAL_NONE_SPECIALIZED_DEGREE, ignoreCase = true)
-        }
+        val backendSpecializeDegrees = state.specializeDegrees
+            .filterNot { it.equals(CreateDoctorDefaults.GENERAL_NONE_SPECIALIZED_DEGREE, ignoreCase = true) }
+            .take(2)
 
         val map = linkedMapOf<String, RequestBody>(
             "full_name" to state.fullName.trim().asTextBody(),
             "phone_number" to state.phoneNumber.trim().asTextBody(),
             "is_qualified" to state.isQualified.toString().asTextBody(),
             "degree" to state.degree.trim().asTextBody(),
-            "specialize_degrees" to gson.toJson(backendSpecializeDegrees).asTextBody(),
+            "specialize_degrees" to backendSpecializeDegrees.joinToString(", ").asTextBody(),
             "specialty" to state.specialty.trim().asTextBody(),
             "designation" to state.designation.trim().asTextBody(),
             "doctor_class" to state.doctorClass.trim().asTextBody(),

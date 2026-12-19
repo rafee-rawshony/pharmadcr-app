@@ -56,10 +56,42 @@ fun SearchableMultiSelectDialog(
     initialSelected: List<String>,
     onSelectionDone: (List<String>) -> Unit,
     onDismissRequest: () -> Unit,
-    title: String? = null
+    title: String? = null,
+    maxSelections: Int? = null,
+    maxLimitMessage: String? = null,
+    exclusiveOption: String? = null
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var selectedItems by remember(initialSelected) { mutableStateOf(initialSelected.toSet()) }
+    var limitWarning by remember { mutableStateOf<String?>(null) }
+
+    fun toggleItem(item: String, targetChecked: Boolean) {
+        if (!targetChecked) {
+            selectedItems = selectedItems - item
+            limitWarning = null
+            return
+        }
+
+        if (exclusiveOption != null && item.equals(exclusiveOption, ignoreCase = true)) {
+            selectedItems = setOf(item)
+            limitWarning = null
+            return
+        }
+
+        val base = if (exclusiveOption != null) {
+            selectedItems.filterNot { it.equals(exclusiveOption, ignoreCase = true) }.toSet()
+        } else {
+            selectedItems
+        }
+
+        if (maxSelections != null && base.size >= maxSelections) {
+            limitWarning = maxLimitMessage ?: "You can select up to $maxSelections items"
+            return
+        }
+
+        selectedItems = base + item
+        limitWarning = null
+    }
 
     val filteredItems = remember(items, searchQuery) {
         val q = searchQuery.trim()
@@ -165,8 +197,25 @@ fun SearchableMultiSelectDialog(
                     }
                 }
 
+                if (!limitWarning.isNullOrBlank()) {
+                    Text(
+                        text = limitWarning!!,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.error,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp)
+                    )
+                }
+
                 Text(
-                    text = "Count: ${filteredItems.size}",
+                    text = if (maxSelections != null) {
+                        "Count: ${filteredItems.size} (Selected ${selectedItems.size}/$maxSelections)"
+                    } else {
+                        "Count: ${filteredItems.size}"
+                    },
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -212,25 +261,13 @@ fun SearchableMultiSelectDialog(
                                             MaterialTheme.colorScheme.surface
                                         }
                                     )
-                                    .clickable {
-                                        selectedItems = if (isChecked) {
-                                            selectedItems - item
-                                        } else {
-                                            selectedItems + item
-                                        }
-                                    }
+                                    .clickable { toggleItem(item, !isChecked) }
                                     .padding(horizontal = 6.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Checkbox(
                                     checked = isChecked,
-                                    onCheckedChange = { checked ->
-                                        selectedItems = if (checked) {
-                                            selectedItems + item
-                                        } else {
-                                            selectedItems - item
-                                        }
-                                    },
+                                    onCheckedChange = { checked -> toggleItem(item, checked) },
                                     modifier = Modifier.size(32.dp)
                                 )
                                 Text(

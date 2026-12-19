@@ -413,14 +413,14 @@ fun CreateDoctorScreen(
                 }
 
                 if (uiState.isQualified) {
-                    // Cascading qualified flow: Degree -> Specialized Degree -> Speciality.
+                    // Cascading qualified flow: Degree -> Specialized Degrees (max 2) -> Speciality (single).
                     CompactDialogSelectorBox(
-                        label = "Specialized Degree",
+                        label = "Specialized Degrees",
                         value = uiState.specializeDegrees.joinToString(", "),
                         placeholder = if (uiState.degree.isBlank()) {
                             "Select Degree first"
                         } else {
-                            "Select Specialized Degree"
+                            "Select Specialized Degrees (Max 2)"
                         },
                         enabled = !uiState.isPersonalLocked && uiState.degree.isNotBlank(),
                         onClick = { activePicker = ActivePicker.SpecializeDegrees }
@@ -429,14 +429,12 @@ fun CreateDoctorScreen(
                     CompactDialogSelectorBox(
                         label = "Speciality",
                         value = uiState.specialty,
-                        placeholder = when {
-                            uiState.degree.isBlank() -> "Select Degree first"
-                            uiState.specializeDegrees.isEmpty() -> "Select Specialized Degree first"
-                            else -> "Select Speciality"
+                        placeholder = if (uiState.degree.isBlank()) {
+                            "Select Degree first"
+                        } else {
+                            "Select Speciality"
                         },
-                        enabled = !uiState.isPersonalLocked &&
-                            uiState.degree.isNotBlank() &&
-                            uiState.specializeDegrees.isNotEmpty(),
+                        enabled = !uiState.isPersonalLocked && uiState.degree.isNotBlank(),
                         onClick = { activePicker = ActivePicker.Specialty }
                     )
                 }
@@ -952,11 +950,14 @@ fun CreateDoctorScreen(
             onDismissRequest = { activePicker = null }
         )
 
-        ActivePicker.SpecializeDegrees -> SearchableSingleSelectDialog(
-            title = "Select Specialized Degree",
+        ActivePicker.SpecializeDegrees -> SearchableMultiSelectDialog(
+            title = "Select Specialized Degrees (Max 2)",
             items = viewModel.availableSpecializeDegrees(),
-            selectedItem = uiState.specializeDegrees.firstOrNull().orEmpty(),
-            onItemSelected = viewModel::onSpecializeDegreeSelected,
+            initialSelected = uiState.specializeDegrees,
+            maxSelections = 2,
+            maxLimitMessage = "You can select up to 2 specialized degrees",
+            exclusiveOption = CreateDoctorDefaults.GENERAL_NONE_SPECIALIZED_DEGREE,
+            onSelectionDone = viewModel::onSpecializeDegreesSelected,
             onDismissRequest = { activePicker = null }
         )
 
