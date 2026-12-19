@@ -284,16 +284,15 @@ class CallDoctorViewModel(
         }
     }
 
+    private var cachedApprovedDoctors: List<DoctorSearchItemDto> = emptyList()
+
     // --- Approved Doctor Search ---
 
     fun openDoctorSearchDialog() {
         _uiState.update {
             it.copy(showDoctorSearchDialog = true, doctorSearchError = null)
         }
-        val currentQuery = _uiState.value.searchQuery.trim()
-        if (currentQuery.length >= 2) {
-            searchDoctors(currentQuery)
-        }
+        loadApprovedDoctors(query = _uiState.value.searchQuery, debounce = false)
     }
 
     fun closeDoctorSearchDialog() {
@@ -303,30 +302,53 @@ class CallDoctorViewModel(
 
     fun searchDoctors(query: String) {
         _uiState.update { it.copy(searchQuery = query, doctorSearchError = null) }
-        doctorSearchJob?.cancel()
-
         val trimmed = query.trim()
-        if (trimmed.length < 2) {
-            _uiState.update { it.copy(searchResults = emptyList(), isSearchingDoctors = false) }
-            return
+
+        // Instant client-side filter over cached approved doctors while debounced API search runs.
+        if (cachedApprovedDoctors.isNotEmpty()) {
+            val localFiltered = if (trimmed.isEmpty()) {
+                cachedApprovedDoctors
+            } else {
+                filterDoctorsLocally(cachedApprovedDoctors, trimmed)
+            }
+            _uiState.update { it.copy(searchResults = localFiltered) }
         }
 
+        loadApprovedDoctors(query = query, debounce = true)
+    }
+
+    fun loadApprovedDoctors(query: String = "", debounce: Boolean = false) {
+        doctorSearchJob?.cancel()
+        val trimmed = query.trim()
+
         doctorSearchJob = viewModelScope.launch {
-            delay(250L)
-            _uiState.update { it.copy(isSearchingDoctors = true, doctorSearchError = null) }
+            if (debounce) {
+                delay(250L)
+            }
+            val showSpinner = _uiState.value.searchResults.isEmpty()
+            _uiState.update {
+                it.copy(
+                    isSearchingDoctors = showSpinner,
+                    doctorSearchError = null
+                )
+            }
             try {
                 val response = api.searchDoctors(
-                    q = trimmed,
+                    q = trimmed.ifEmpty { null },
                     phone = null,
                     bmdc = null,
                     approvedOnly = true
                 )
                 val body = response.body()
                 if (response.isSuccessful && body != null) {
+                    val doctors = body.effectiveDoctors
+                    if (trimmed.isEmpty()) {
+                        cachedApprovedDoctors = doctors
+                    }
                     _uiState.update {
                         it.copy(
                             isSearchingDoctors = false,
-                            searchResults = body.effectiveDoctors
+                            searchResults = doctors
                         )
                     }
                 } else {
@@ -341,10 +363,23 @@ class CallDoctorViewModel(
                 _uiState.update {
                     it.copy(
                         isSearchingDoctors = false,
-                        doctorSearchError = e.message ?: "Unable to search doctors."
+                        doctorSearchError = e.message ?: "Unable to load approved doctors."
                     )
                 }
             }
+        }
+    }
+
+    private fun filterDoctorsLocally(
+        doctors: List<DoctorSearchItemDto>,
+        query: String
+    ): List<DoctorSearchItemDto> {
+        return doctors.filter { doc ->
+            doc.fullName?.contains(query, ignoreCase = true) == true ||
+                doc.phone?.contains(query, ignoreCase = true) == true ||
+                doc.bmdcRegNo?.contains(query, ignoreCase = true) == true ||
+                doc.specialty?.contains(query, ignoreCase = true) == true ||
+                doc.doctorId.toString().contains(query)
         }
     }
 
@@ -358,6 +393,7 @@ class CallDoctorViewModel(
                 it.copy(
                     rxSelectedDoctor = doctor,
                     rxSelectedChamber = autoChamber,
+                    searchQuery = "",
                     showDoctorSearchDialog = false,
                     rxSubmitError = null,
                     rxSubmitSuccessMessage = null
@@ -380,6 +416,7 @@ class CallDoctorViewModel(
                 selectedChamber = autoChamber,
                 targetBrands = prefilledBrands,
                 distanceMeters = distance,
+                searchQuery = "",
                 showDoctorSearchDialog = false,
                 submitError = null
             )

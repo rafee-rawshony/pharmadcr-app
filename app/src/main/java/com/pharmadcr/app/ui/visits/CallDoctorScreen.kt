@@ -1443,7 +1443,7 @@ private fun ApprovedDoctorSearchDialog(
                         ) {
                             if (query.isEmpty()) {
                                 Text(
-                                    text = "Search by name, phone, or BMDC...",
+                                    text = "Search by name or phone...",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -1509,21 +1509,9 @@ private fun ApprovedDoctorSearchDialog(
                         )
                     }
 
-                    query.trim().length < 2 -> {
-                        Text(
-                            text = "Enter at least 2 characters to search approved doctors.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 24.dp, horizontal = 12.dp)
-                        )
-                    }
-
                     results.isEmpty() -> {
                         Text(
-                            text = "No approved doctors matched \"$query\".",
+                            text = "No approved doctors found",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center,
