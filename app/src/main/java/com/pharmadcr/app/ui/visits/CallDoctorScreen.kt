@@ -2,15 +2,21 @@ package com.pharmadcr.app.ui.visits
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,30 +28,40 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Assignment
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDropDown
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.GpsFixed
 import androidx.compose.material.icons.outlined.HourglassTop
-import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -55,9 +71,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -67,16 +82,25 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -85,21 +109,22 @@ import androidx.core.content.ContextCompat
 import com.pharmadcr.app.data.remote.dto.DoctorChamberDto
 import com.pharmadcr.app.data.remote.dto.DoctorSearchItemDto
 import com.pharmadcr.app.ui.camera.InAppCameraScreen
-import com.pharmadcr.app.ui.components.PhotoCaptureField
 import com.pharmadcr.app.ui.components.SearchableMultiSelectDialog
 import com.pharmadcr.app.ui.components.SearchableSingleSelectDialog
+import com.pharmadcr.app.ui.components.ZoomableImageDialog
 import com.pharmadcr.app.ui.doctors.CreateDoctorDefaults
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.Locale
-import kotlin.math.roundToInt
 
 private sealed interface CallPicker {
     data class CallTargetBrand(val index: Int) : CallPicker
     data object PromotionalItem : CallPicker
-    data object NewChamberType : CallPicker
     data object NewChamberTerritory : CallPicker
-    data object NewChamberShift : CallPicker
     data object NewChamberDays : CallPicker
     data class NewChamberTargetBrand(val index: Int) : CallPicker
+    data object RxMedicineTag : CallPicker
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -112,8 +137,15 @@ fun CallDoctorScreen(
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsState()
 
+    // Hoist scroll states so camera overlays never unmount the form or reset scroll position.
+    val callScrollState = rememberScrollState()
+    val rxScrollState = rememberScrollState()
+
     var activePicker by remember { mutableStateOf<CallPicker?>(null) }
     var activeCameraTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    var zoomPreviewPath by remember { mutableStateOf<Pair<String, String>?>(null) }
+
+    val snackbarHostState = remember { SnackbarHostState() }
 
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -160,524 +192,1080 @@ fun CallDoctorScreen(
         }
     }
 
-    if (activeCameraTarget != null) {
-        val isChamberNameplate = activeCameraTarget == "CHAMBER_NAMEPLATE"
-        InAppCameraScreen(
-            title = if (isChamberNameplate) "Capture Nameplate" else "Capture Prescription",
-            hintText = if (isChamberNameplate) {
-                "Take a clear photo of the chamber nameplate"
-            } else {
-                "Take a clear photo of the prescription (optional)"
-            },
-            onPhotoCaptured = { path ->
-                if (isChamberNameplate) {
-                    viewModel.onNewChamberNameplateCaptured(path)
-                } else {
-                    viewModel.onPrescriptionPhotoCaptured(path)
-                }
-                activeCameraTarget = null
-            },
-            onCloseClick = { activeCameraTarget = null }
-        )
-        return
+    LaunchedEffect(uiState.rxSubmitSuccessMessage) {
+        val msg = uiState.rxSubmitSuccessMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+        }
     }
 
-    BackHandler(enabled = !uiState.isSubmitting && !uiState.showCreateChamberModal) {
+    fun handleExit() {
+        viewModel.clearAllCapturedPhotos()
         onBackClick()
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "Call a Doctor",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+    BackHandler(
+        enabled = activeCameraTarget == null &&
+            !uiState.isSubmitting &&
+            !uiState.isSubmittingRx &&
+            !uiState.showCreateChamberModal
+    ) {
+        handleExit()
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = "Call a Doctor",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    navigationIcon = {
+                        IconButton(
+                            onClick = { handleExit() },
+                            enabled = !uiState.isSubmitting && !uiState.isSubmittingRx
+                        ) {
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+                        }
+                    }
+                )
+            }
+        ) { innerPadding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .imePadding()
+                    .navigationBarsPadding()
+            ) {
+                // Compact 2-segment mode bar directly below the TopAppBar
+                CompactModeSwitcher(
+                    selectedMode = uiState.selectedMode,
+                    onModeSelected = viewModel::onModeSelected,
+                    enabled = !uiState.isSubmitting && !uiState.isSubmittingRx,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+
+                if (uiState.isLoadingReference) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+
+                uiState.referenceError?.let { error ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = error,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = viewModel::loadMasterReference) {
+                                Text("Retry")
+                            }
+                        }
+                    }
+                }
+
+                when (uiState.selectedMode) {
+                    CallScreenMode.DOCTOR_CALL -> DoctorCallTabContent(
+                        uiState = uiState,
+                        scrollState = callScrollState,
+                        onOpenDoctorSearch = viewModel::openDoctorSearchDialog,
+                        onSelectChamber = viewModel::selectChamber,
+                        onOpenCreateChamber = viewModel::openCreateChamberModal,
+                        onVisitShiftSelected = viewModel::onVisitShiftSelected,
+                        onToggleChamberBrandChip = viewModel::toggleChamberBrandChip,
+                        onOpenCallBrandPicker = { idx -> activePicker = CallPicker.CallTargetBrand(idx) },
+                        onAddMoreCallBrand = viewModel::addMoreBrandSlot,
+                        onRemoveLastExtraCallBrand = viewModel::removeLastExtraBrandSlot,
+                        onOpenPromoPicker = { activePicker = CallPicker.PromotionalItem },
+                        onUpdatePromoQty = viewModel::updatePromotionalItemQty,
+                        onRefreshGps = { requestGpsCapture() },
+                        onTakePrescriptionPhoto = { activeCameraTarget = "PRESCRIPTION" },
+                        onPreviewPhoto = { path -> zoomPreviewPath = "Prescription Preview" to path },
+                        onDeletePrescriptionPhoto = viewModel::deletePrescriptionPhoto,
+                        onCancel = { handleExit() },
+                        onSubmit = viewModel::submitCall
+                    )
+
+                    CallScreenMode.CAPTURE_RX -> CaptureRxTabContent(
+                        uiState = uiState,
+                        scrollState = rxScrollState,
+                        onOpenDoctorSearch = viewModel::openDoctorSearchDialog,
+                        onSelectChamber = viewModel::onRxChamberSelected,
+                        onTakeRxPhoto = { activeCameraTarget = "RX_CAPTURE" },
+                        onPreviewPhoto = { path -> zoomPreviewPath = "Prescription Preview" to path },
+                        onDeleteRxPhoto = viewModel::deleteRxPhoto,
+                        onOpenMedicinePicker = { activePicker = CallPicker.RxMedicineTag },
+                        onRemoveMedicine = viewModel::removeRxMedicine,
+                        onNotesChange = viewModel::onRxNotesChange,
+                        onDismissSuccess = viewModel::dismissRxSuccessMessage,
+                        onSubmitRx = viewModel::submitRx
+                    )
+                }
+            }
+        }
+
+        // --- Approved Doctor Search Dialog ---
+        if (uiState.showDoctorSearchDialog) {
+            ApprovedDoctorSearchDialog(
+                query = uiState.searchQuery,
+                onQueryChange = viewModel::searchDoctors,
+                isLoading = uiState.isSearchingDoctors,
+                errorMessage = uiState.doctorSearchError,
+                results = uiState.searchResults,
+                onSelectDoctor = viewModel::selectDoctor,
+                onDismiss = viewModel::closeDoctorSearchDialog
+            )
+        }
+
+        // --- Create New Chamber Modal ---
+        if (uiState.showCreateChamberModal) {
+            CreateNewChamberModal(
+                form = uiState.newChamberForm,
+                canAddMoreBrand = uiState.canAddMoreChamberBrandSlot,
+                canRemoveExtraBrand = uiState.canRemoveExtraChamberBrandSlot,
+                gpsLocationName = uiState.gpsLocationName,
+                gpsAccuracy = uiState.gpsAccuracy,
+                gpsTimestamp = uiState.gpsTimestamp,
+                isFetchingGps = uiState.isFetchingGps,
+                gpsError = uiState.gpsError,
+                canSubmit = uiState.canSubmitNewChamber,
+                onChamberTypeSelected = viewModel::onNewChamberTypeSelected,
+                onChamberNameChange = viewModel::onNewChamberNameChange,
+                onChamberAddressChange = viewModel::onNewChamberAddressChange,
+                onChamberPhoneChange = viewModel::onNewChamberPhoneChange,
+                onWorkLocationSelected = viewModel::onNewChamberWorkLocationSelected,
+                onOpenTerritoryPicker = { activePicker = CallPicker.NewChamberTerritory },
+                onShiftSelected = viewModel::onNewChamberShiftSelected,
+                onOpenDaysPicker = { activePicker = CallPicker.NewChamberDays },
+                onPatientsChange = viewModel::onNewChamberPatientsChange,
+                onOpenBrandPicker = { idx -> activePicker = CallPicker.NewChamberTargetBrand(idx) },
+                onAddMoreBrand = viewModel::addNewChamberBrandSlot,
+                onRemoveLastExtraBrand = viewModel::removeLastExtraNewChamberBrandSlot,
+                onNotesChange = viewModel::onNewChamberNotesChange,
+                onRefreshGps = { requestGpsCapture() },
+                onCaptureNameplate = { activeCameraTarget = "CHAMBER_NAMEPLATE" },
+                onPreviewNameplate = { path -> zoomPreviewPath = "Nameplate Preview" to path },
+                onDeleteNameplate = viewModel::deleteNewChamberNameplate,
+                onSubmit = viewModel::submitNewChamber,
+                onDismiss = viewModel::closeCreateChamberModal
+            )
+        }
+
+        // --- Chamber Submitted Confirmation Dialog ---
+        uiState.chamberSubmittedConfirmation?.let { message ->
+            AlertDialog(
+                onDismissRequest = viewModel::dismissChamberSubmittedConfirmation,
+                icon = {
+                    Icon(
+                        imageVector = Icons.Outlined.CheckCircle,
+                        contentDescription = null,
+                        tint = Color(0xFF1B8A4B)
                     )
                 },
-                navigationIcon = {
-                    IconButton(
-                        onClick = onBackClick,
-                        enabled = !uiState.isSubmitting
-                    ) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+                title = { Text("Chamber Submitted") },
+                text = { Text(message) },
+                confirmButton = {
+                    Button(onClick = viewModel::dismissChamberSubmittedConfirmation) {
+                        Text("OK")
                     }
                 }
             )
         }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .imePadding()
-                .navigationBarsPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            if (uiState.isLoadingReference) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-            }
 
-            uiState.referenceError?.let { error ->
-                Surface(
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = error,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.weight(1f)
-                        )
-                        TextButton(onClick = viewModel::loadMasterReference) {
-                            Text("Retry")
-                        }
-                    }
-                }
-            }
-
-            // 1. Doctor Search & Auto-Fill Summary
-            CallSectionCard(title = "Select Doctor *") {
-                OutlinedButton(
-                    onClick = viewModel::openDoctorSearchDialog,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                ) {
-                    Icon(Icons.Outlined.Search, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = if (uiState.selectedDoctor == null) {
-                            "Search Approved Doctor"
-                        } else {
-                            "Change Doctor"
-                        }
-                    )
-                }
-
-                uiState.selectedDoctor?.let { doc ->
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = doc.fullName ?: "DR.",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                doc.doctorClass?.takeIf { it.isNotBlank() }?.let { cls ->
-                                    BadgePill(
-                                        text = "Class $cls",
-                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                }
-                            }
-                            val qual = listOfNotNull(
-                                doc.degree?.takeIf { it.isNotBlank() },
-                                doc.specialty?.takeIf { it.isNotBlank() }
-                            ).joinToString(" • ")
-                            if (qual.isNotBlank()) {
-                                Text(
-                                    text = qual,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 2. Visit Shift
-            CallSectionCard(title = "Visit Shift *") {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    CreateDoctorDefaults.VISITING_SHIFTS.forEachIndexed { idx, shift ->
-                        SegmentedButton(
-                            selected = uiState.visitShift == shift,
-                            onClick = { viewModel.onVisitShiftSelected(shift) },
-                            shape = SegmentedButtonDefaults.itemShape(
-                                index = idx,
-                                count = CreateDoctorDefaults.VISITING_SHIFTS.size
-                            )
-                        ) {
-                            Text(shift)
-                        }
-                    }
-                }
-            }
-
-            // 3. Chamber Selection + Create New Chamber
-            CallSectionCard(
-                title = "Select Chamber *",
-                trailing = {
-                    if (uiState.isRefreshingChambers) {
-                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                    }
-                }
-            ) {
-                if (uiState.selectedDoctor == null) {
-                    Text(
-                        text = "Select a doctor above to view their chambers.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
-                    if (uiState.chambers.isEmpty()) {
-                        Text(
-                            text = "No chambers found for this doctor. Create a new chamber below.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        uiState.chambers.forEach { chamber ->
-                            val isApproved = chamber.status.equals("APPROVED", ignoreCase = true)
-                            val isSelected = uiState.selectedChamber?.chamberId == chamber.chamberId
-                            ChamberSelectionCard(
-                                chamber = chamber,
-                                isApproved = isApproved,
-                                isSelected = isSelected,
-                                onClick = { viewModel.selectChamber(chamber) }
-                            )
-                        }
-                    }
-
-                    FilledTonalButton(
-                        onClick = viewModel::openCreateChamberModal,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Create New Chamber")
-                    }
-                }
-            }
-
-            // 4. Target Brands
-            CallSectionCard(title = "Target Brands") {
-                uiState.targetBrands.forEachIndexed { index, brand ->
-                    CallPickerField(
-                        label = "Brand ${index + 1}",
-                        value = brand,
-                        onClick = { activePicker = CallPicker.CallTargetBrand(index) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                TextButton(
-                    onClick = viewModel::addMoreBrandSlot,
-                    modifier = Modifier.align(Alignment.Start)
-                ) {
-                    Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Add more brand")
-                }
-            }
-
-            // 5. Promotional Items
-            CallSectionCard(title = "Promotional Items") {
-                OutlinedButton(
-                    onClick = { activePicker = CallPicker.PromotionalItem },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Add Promotional Item")
-                }
-
-                if (uiState.selectedPromoItems.isEmpty()) {
-                    Text(
-                        text = "No promotional items added.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
-                    uiState.selectedPromoItems.forEach { promo ->
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = promo.itemName,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(
-                                        onClick = { viewModel.updatePromotionalItemQty(promo.itemId, -1) }
-                                    ) {
-                                        Icon(Icons.Outlined.Remove, contentDescription = "Decrease")
-                                    }
-                                    Text(
-                                        text = "${promo.quantity}",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 6.dp)
-                                    )
-                                    IconButton(
-                                        onClick = { viewModel.updatePromotionalItemQty(promo.itemId, 1) }
-                                    ) {
-                                        Icon(Icons.Outlined.Add, contentDescription = "Increase")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 6. GPS Verification & Prescription Photo
-            CallSectionCard(title = "GPS Verification & Prescription") {
-                CallGpsStatusCard(
-                    locationName = uiState.gpsLocationName,
-                    lat = uiState.gpsLat,
-                    lng = uiState.gpsLng,
-                    accuracy = uiState.gpsAccuracy,
-                    timestamp = uiState.gpsTimestamp,
-                    distanceMeters = uiState.distanceMeters,
-                    isFetching = uiState.isFetchingGps,
-                    gpsError = uiState.gpsError,
-                    onRefreshClick = { requestGpsCapture() }
-                )
-
-                PhotoCaptureField(
-                    label = "Capture Prescription Photo (Optional)",
-                    photoPath = uiState.prescriptionPhotoPath,
-                    onCaptureClick = { activeCameraTarget = "PRESCRIPTION" },
-                    onDeleteClick = viewModel::deletePrescriptionPhoto
-                )
-            }
-
-            uiState.submitError?.let { error ->
-                Surface(
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = error,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(12.dp)
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                OutlinedButton(
-                    onClick = onBackClick,
-                    enabled = !uiState.isSubmitting,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(50.dp)
-                ) {
-                    Text("Cancel")
-                }
-
-                Button(
-                    onClick = viewModel::submitCall,
-                    enabled = uiState.canSubmitCall,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(50.dp)
-                ) {
-                    if (uiState.isSubmitting) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Submitting...")
-                    } else {
-                        Text("Submit Call")
-                    }
-                }
-            }
-        }
-    }
-
-    // --- Approved Doctor Search Dialog ---
-    if (uiState.showDoctorSearchDialog) {
-        DoctorSearchDialog(
-            query = uiState.searchQuery,
-            onQueryChange = viewModel::searchDoctors,
-            isLoading = uiState.isSearchingDoctors,
-            errorMessage = uiState.doctorSearchError,
-            results = uiState.searchResults,
-            onSelectDoctor = viewModel::selectDoctor,
-            onDismiss = viewModel::closeDoctorSearchDialog
-        )
-    }
-
-    // --- Create New Chamber Modal ---
-    if (uiState.showCreateChamberModal) {
-        CreateNewChamberModal(
-            form = uiState.newChamberForm,
-            gpsLocationName = uiState.gpsLocationName,
-            gpsLat = uiState.gpsLat,
-            gpsLng = uiState.gpsLng,
-            gpsAccuracy = uiState.gpsAccuracy,
-            gpsTimestamp = uiState.gpsTimestamp,
-            isFetchingGps = uiState.isFetchingGps,
-            gpsError = uiState.gpsError,
-            canSubmit = uiState.canSubmitNewChamber,
-            onChamberNameChange = viewModel::onNewChamberNameChange,
-            onChamberAddressChange = viewModel::onNewChamberAddressChange,
-            onChamberPhoneChange = viewModel::onNewChamberPhoneChange,
-            onWorkLocationChange = viewModel::onNewChamberWorkLocationChange,
-            onPatientsChange = viewModel::onNewChamberPatientsChange,
-            onOpenChamberTypePicker = { activePicker = CallPicker.NewChamberType },
-            onOpenTerritoryPicker = { activePicker = CallPicker.NewChamberTerritory },
-            onOpenShiftPicker = { activePicker = CallPicker.NewChamberShift },
-            onOpenDaysPicker = { activePicker = CallPicker.NewChamberDays },
-            onOpenBrandPicker = { idx -> activePicker = CallPicker.NewChamberTargetBrand(idx) },
-            onAddMoreBrand = viewModel::addNewChamberBrandSlot,
-            onRefreshGps = { requestGpsCapture() },
-            onCaptureNameplate = { activeCameraTarget = "CHAMBER_NAMEPLATE" },
-            onDeleteNameplate = viewModel::deleteNewChamberNameplate,
-            onSubmit = viewModel::submitNewChamber,
-            onDismiss = viewModel::closeCreateChamberModal
-        )
-    }
-
-    // --- Chamber Pending Confirmation Dialog ---
-    uiState.chamberSubmittedConfirmation?.let { message ->
-        AlertDialog(
-            onDismissRequest = viewModel::dismissChamberSubmittedConfirmation,
-            icon = {
-                Icon(
-                    imageVector = Icons.Outlined.CheckCircle,
-                    contentDescription = null,
-                    tint = Color(0xFF1B8A4B)
-                )
-            },
-            title = { Text("Chamber Submitted") },
-            text = { Text(message) },
-            confirmButton = {
-                Button(onClick = viewModel::dismissChamberSubmittedConfirmation) {
-                    Text("OK")
-                }
-            }
-        )
-    }
-
-    // --- Reusable Searchable Pickers ---
-    when (val picker = activePicker) {
-        is CallPicker.CallTargetBrand -> {
-            val productNames = uiState.products.map { it.displayName }.distinct()
-            SearchableSingleSelectDialog(
+        // --- Reusable Searchable Pickers ---
+        when (val picker = activePicker) {
+            is CallPicker.CallTargetBrand -> SearchableSingleSelectDialog(
                 title = "Select Brand ${picker.index + 1}",
-                items = productNames,
-                selectedItem = uiState.targetBrands.getOrNull(picker.index),
-                onItemSelected = { viewModel.onTargetBrandSelected(picker.index, it) },
+                items = viewModel.callTargetBrandItems(picker.index),
+                selectedTitle = uiState.targetBrands.getOrNull(picker.index),
+                onItemSelected = { selected ->
+                    viewModel.onTargetBrandSelected(picker.index, selected.title)
+                },
                 onDismissRequest = { activePicker = null }
             )
-        }
 
-        CallPicker.PromotionalItem -> {
-            val itemNames = uiState.promotionalItems.map { it.displayName }
-            SearchableSingleSelectDialog(
+            CallPicker.PromotionalItem -> SearchableSingleSelectDialog(
                 title = "Select Promotional Item",
-                items = itemNames,
-                onItemSelected = { selectedName ->
-                    val match = uiState.promotionalItems.firstOrNull { it.displayName == selectedName }
+                items = viewModel.promotionalSelectItems(),
+                onItemSelected = { selected ->
+                    val match = uiState.promotionalItems.firstOrNull {
+                        it.displayName.equals(selected.title, ignoreCase = true)
+                    }
                     if (match != null) viewModel.addPromotionalItem(match)
                 },
                 onDismissRequest = { activePicker = null }
             )
-        }
 
-        CallPicker.NewChamberType -> SearchableSingleSelectDialog(
-            title = "Select Chamber Type",
-            items = CreateDoctorDefaults.CHAMBER_TYPES,
-            selectedItem = uiState.newChamberForm.chamberType,
-            onItemSelected = viewModel::onNewChamberTypeSelected,
-            onDismissRequest = { activePicker = null }
-        )
+            CallPicker.NewChamberTerritory -> {
+                val territoryNames = uiState.territories.map { it.displayName }
+                SearchableSingleSelectDialog(
+                    title = "Select Territory",
+                    items = territoryNames,
+                    selectedItem = uiState.newChamberForm.selectedTerritoryName,
+                    onItemSelected = { selectedName ->
+                        val match = uiState.territories.firstOrNull { it.displayName == selectedName }
+                        if (match != null) viewModel.onNewChamberTerritorySelected(match)
+                    },
+                    onDismissRequest = { activePicker = null }
+                )
+            }
 
-        CallPicker.NewChamberTerritory -> {
-            val territoryNames = uiState.territories.map { it.displayName }
-            SearchableSingleSelectDialog(
-                title = "Select Territory",
-                items = territoryNames,
-                selectedItem = uiState.newChamberForm.selectedTerritoryName,
-                onItemSelected = { selectedName ->
-                    val match = uiState.territories.firstOrNull { it.displayName == selectedName }
-                    if (match != null) viewModel.onNewChamberTerritorySelected(match)
+            CallPicker.NewChamberDays -> SearchableMultiSelectDialog(
+                title = "Select Visiting Days",
+                items = CreateDoctorDefaults.VISITING_DAYS,
+                initialSelected = uiState.newChamberForm.visitingDays,
+                onSelectionDone = viewModel::onNewChamberDaysSelected,
+                onDismissRequest = { activePicker = null }
+            )
+
+            is CallPicker.NewChamberTargetBrand -> SearchableSingleSelectDialog(
+                title = "Select Brand ${picker.index + 1}",
+                items = viewModel.newChamberTargetBrandItems(picker.index),
+                selectedTitle = uiState.newChamberForm.targetBrands.getOrNull(picker.index),
+                onItemSelected = { selected ->
+                    viewModel.onNewChamberTargetBrandSelected(picker.index, selected.title)
                 },
                 onDismissRequest = { activePicker = null }
             )
+
+            CallPicker.RxMedicineTag -> SearchableSingleSelectDialog(
+                title = "Tag Medicine (Optional)",
+                items = viewModel.rxMedicineSelectItems(),
+                onItemSelected = { selected ->
+                    viewModel.addRxMedicineByDisplayName(selected.title)
+                },
+                onDismissRequest = { activePicker = null }
+            )
+
+            null -> Unit
         }
 
-        CallPicker.NewChamberShift -> SearchableSingleSelectDialog(
-            title = "Select Visiting Shift",
-            items = CreateDoctorDefaults.VISITING_SHIFTS,
-            selectedItem = uiState.newChamberForm.visitingShift,
-            onItemSelected = viewModel::onNewChamberShiftSelected,
-            onDismissRequest = { activePicker = null }
-        )
-
-        CallPicker.NewChamberDays -> SearchableMultiSelectDialog(
-            title = "Select Visiting Days",
-            items = CreateDoctorDefaults.VISITING_DAYS,
-            initialSelected = uiState.newChamberForm.visitingDays,
-            onSelectionDone = viewModel::onNewChamberDaysSelected,
-            onDismissRequest = { activePicker = null }
-        )
-
-        is CallPicker.NewChamberTargetBrand -> {
-            val productNames = uiState.products.map { it.displayName }.distinct()
-            SearchableSingleSelectDialog(
-                title = "Select Brand ${picker.index + 1}",
-                items = productNames,
-                selectedItem = uiState.newChamberForm.targetBrands.getOrNull(picker.index),
-                onItemSelected = { viewModel.onNewChamberTargetBrandSelected(picker.index, it) },
-                onDismissRequest = { activePicker = null }
+        // --- Zoomable Image Preview Dialog ---
+        zoomPreviewPath?.let { (title, path) ->
+            ZoomableImageDialog(
+                photoPath = path,
+                title = title,
+                onDismiss = { zoomPreviewPath = null }
             )
         }
 
-        null -> Unit
+        // Render camera as a full-screen overlay so the underlying form stays mounted and preserves scroll position.
+        if (activeCameraTarget != null) {
+            val isChamberNameplate = activeCameraTarget == "CHAMBER_NAMEPLATE"
+            val isRxCapture = activeCameraTarget == "RX_CAPTURE"
+            InAppCameraScreen(
+                title = when {
+                    isChamberNameplate -> "Capture Nameplate"
+                    else -> "Capture Prescription"
+                },
+                hintText = when {
+                    isChamberNameplate -> "Take a clear photo of the chamber nameplate"
+                    else -> "Take a clear photo of the prescription"
+                },
+                onPhotoCaptured = { path ->
+                    when {
+                        isChamberNameplate -> viewModel.onNewChamberNameplateCaptured(path)
+                        isRxCapture -> viewModel.onRxPhotoCaptured(path)
+                        else -> viewModel.onPrescriptionPhotoCaptured(path)
+                    }
+                    activeCameraTarget = null
+                },
+                onCloseClick = { activeCameraTarget = null }
+            )
+        }
     }
 }
 
 @Composable
-private fun ChamberSelectionCard(
+private fun CompactModeSwitcher(
+    selectedMode: CallScreenMode,
+    onModeSelected: (CallScreenMode) -> Unit,
+    enabled: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(40.dp)
+    ) {
+        Row(modifier = Modifier.fillMaxSize()) {
+            CallScreenMode.entries.forEachIndexed { index, mode ->
+                val selected = selectedMode == mode
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxSize()
+                        .background(
+                            if (selected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            }
+                        )
+                        .clickable(enabled = enabled) { onModeSelected(mode) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = mode.label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (index == 0) {
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .height(40.dp)
+                            .background(MaterialTheme.colorScheme.outline)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DoctorCallTabContent(
+    uiState: CallDoctorUiState,
+    scrollState: androidx.compose.foundation.ScrollState,
+    onOpenDoctorSearch: () -> Unit,
+    onSelectChamber: (DoctorChamberDto) -> Unit,
+    onOpenCreateChamber: () -> Unit,
+    onVisitShiftSelected: (String) -> Unit,
+    onToggleChamberBrandChip: (String) -> Unit,
+    onOpenCallBrandPicker: (Int) -> Unit,
+    onAddMoreCallBrand: () -> Unit,
+    onRemoveLastExtraCallBrand: () -> Unit,
+    onOpenPromoPicker: () -> Unit,
+    onUpdatePromoQty: (Int, Int) -> Unit,
+    onRefreshGps: () -> Unit,
+    onTakePrescriptionPhoto: () -> Unit,
+    onPreviewPhoto: (String) -> Unit,
+    onDeletePrescriptionPhoto: (String) -> Unit,
+    onCancel: () -> Unit,
+    onSubmit: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(scrollState)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Section 1: Doctor & Chamber Selection
+        CompactSectionContainer(title = "Doctor & Chamber Selection") {
+            CompactSelectorBox(
+                label = "Select Doctor *",
+                value = uiState.selectedDoctor?.let(::formatDoctorDisplayName).orEmpty(),
+                placeholder = "Search Approved Doctor",
+                enabled = !uiState.isSubmitting,
+                trailingIcon = Icons.Outlined.Search,
+                onClick = onOpenDoctorSearch
+            )
+
+            uiState.selectedDoctor?.let { doc ->
+                SelectedDoctorSummaryBox(doctor = doc)
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Select Chamber *",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                if (uiState.isRefreshingChambers) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                }
+            }
+
+            if (uiState.selectedDoctor == null) {
+                Text(
+                    text = "Select an approved doctor above to view their chambers.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                if (uiState.chambers.isEmpty()) {
+                    Text(
+                        text = "No chambers found for this doctor. Add a new chamber below.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    uiState.chambers.forEach { chamber ->
+                        val isApproved = chamber.status.equals("APPROVED", ignoreCase = true)
+                        val isSelected = uiState.selectedChamber?.chamberId == chamber.chamberId
+                        CompactChamberCard(
+                            chamber = chamber,
+                            isApproved = isApproved,
+                            isSelected = isSelected,
+                            onClick = { onSelectChamber(chamber) }
+                        )
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = onOpenCreateChamber,
+                    enabled = !uiState.isSubmitting,
+                    shape = RoundedCornerShape(6.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(40.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "+ Add New Chamber",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        }
+
+        // Section 2: Call Details & Target Brands
+        CompactSectionContainer(title = "Call Details & Target Brands") {
+            CompactInlineDropdown(
+                label = "Visiting Shift *",
+                selectedValue = uiState.visitShift,
+                options = CallDoctorUiState.CALL_SHIFTS,
+                placeholder = "Select Visiting Shift",
+                enabled = !uiState.isSubmitting,
+                onOptionSelected = onVisitShiftSelected
+            )
+
+            val chamberBrands = uiState.selectedChamber?.targetBrands
+                .orEmpty()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .distinct()
+
+            if (chamberBrands.isNotEmpty()) {
+                Text(
+                    text = "Chamber Target Brands (Tap to toggle)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    chamberBrands.forEach { brand ->
+                        val active = uiState.targetBrands.any { it.equals(brand, ignoreCase = true) }
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = if (active) {
+                                MaterialTheme.colorScheme.primaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surface
+                            },
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (active) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant
+                                }
+                            ),
+                            modifier = Modifier.clickable(enabled = !uiState.isSubmitting) {
+                                onToggleChamberBrandChip(brand)
+                            }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                if (active) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Check,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                                Text(
+                                    text = brand,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (active) {
+                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Text(
+                text = "Target Brands Discussed",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+
+            uiState.targetBrands.forEachIndexed { index, brand ->
+                CompactTargetBrandRow(
+                    label = "Brand ${index + 1}",
+                    selectedBrand = brand,
+                    enabled = !uiState.isSubmitting,
+                    onClick = { onOpenCallBrandPicker(index) }
+                )
+            }
+
+            MoreBrandsControlBar(
+                canAdd = !uiState.isSubmitting && uiState.canAddMoreCallBrandSlot,
+                canDelete = !uiState.isSubmitting && uiState.canRemoveExtraCallBrandSlot,
+                onAdd = onAddMoreCallBrand,
+                onDelete = onRemoveLastExtraCallBrand
+            )
+        }
+
+        // Section 3: Promotional Items
+        CompactSectionContainer(title = "Promotional Items") {
+            OutlinedButton(
+                onClick = onOpenPromoPicker,
+                enabled = !uiState.isSubmitting,
+                shape = RoundedCornerShape(6.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(40.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
+            ) {
+                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Add Promotional Item",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+
+            if (uiState.selectedPromoItems.isEmpty()) {
+                Text(
+                    text = "No promotional items added.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                uiState.selectedPromoItems.forEach { promo ->
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = promo.itemName,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = { onUpdatePromoQty(promo.itemId, -1) },
+                                    enabled = !uiState.isSubmitting,
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Remove,
+                                        contentDescription = "Decrease",
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Text(
+                                    text = "${promo.quantity}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 6.dp)
+                                )
+                                IconButton(
+                                    onClick = { onUpdatePromoQty(promo.itemId, 1) },
+                                    enabled = !uiState.isSubmitting,
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Add,
+                                        contentDescription = "Increase",
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Section 4: GPS & Prescription Photo (Mandatory Rx Photo)
+        CompactSectionContainer(title = "GPS & Prescription Photo") {
+            CompactGpsStatusBlock(
+                locationName = uiState.gpsLocationName,
+                accuracy = uiState.gpsAccuracy,
+                timestamp = uiState.gpsTimestamp,
+                distanceMeters = uiState.distanceMeters,
+                isFetching = uiState.isFetchingGps,
+                gpsError = uiState.gpsError,
+                onRefreshClick = onRefreshGps
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            // Mandatory Prescription Photo * block with zoomable thumbnails & delete support.
+            PrescriptionPhotoListField(
+                label = "Prescription Photo *",
+                buttonText = "Take Prescription Photo",
+                photoPaths = uiState.prescriptionPhotoPaths,
+                enabled = !uiState.isSubmitting,
+                onTakePhotoClick = onTakePrescriptionPhoto,
+                onPreviewPhoto = onPreviewPhoto,
+                onDeletePhoto = onDeletePrescriptionPhoto
+            )
+        }
+
+        uiState.submitError?.let { error ->
+            Surface(
+                color = MaterialTheme.colorScheme.errorContainer,
+                shape = RoundedCornerShape(6.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = error,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+        }
+
+        // Bottom Action Row matching CreateDoctorScreen.kt
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Button(
+                onClick = onCancel,
+                enabled = !uiState.isSubmitting,
+                shape = RoundedCornerShape(6.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+            ) {
+                Text(
+                    text = "Cancel",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            Button(
+                onClick = onSubmit,
+                enabled = uiState.canSubmitCall,
+                shape = RoundedCornerShape(6.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+            ) {
+                if (uiState.isSubmitting) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Submitting...")
+                } else {
+                    Text(
+                        text = "Submit",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CaptureRxTabContent(
+    uiState: CallDoctorUiState,
+    scrollState: androidx.compose.foundation.ScrollState,
+    onOpenDoctorSearch: () -> Unit,
+    onSelectChamber: (DoctorChamberDto?) -> Unit,
+    onTakeRxPhoto: () -> Unit,
+    onPreviewPhoto: (String) -> Unit,
+    onDeleteRxPhoto: (String) -> Unit,
+    onOpenMedicinePicker: () -> Unit,
+    onRemoveMedicine: (Int) -> Unit,
+    onNotesChange: (String) -> Unit,
+    onDismissSuccess: () -> Unit,
+    onSubmitRx: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(scrollState)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        uiState.rxSubmitSuccessMessage?.let { successMsg ->
+            Surface(
+                color = Color(0xFFE8F5E9),
+                shape = RoundedCornerShape(6.dp),
+                border = BorderStroke(1.dp, Color(0xFF1B8A4B)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.CheckCircle,
+                            contentDescription = null,
+                            tint = Color(0xFF1B8A4B),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = successMsg,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = Color(0xFF145A32)
+                        )
+                    }
+                    IconButton(
+                        onClick = onDismissSuccess,
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = "Dismiss",
+                            tint = Color(0xFF145A32),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Section 1: Select Doctor * (+ Optional Chamber)
+        CompactSectionContainer(title = "Select Doctor *") {
+            CompactSelectorBox(
+                label = "Select Doctor *",
+                value = uiState.rxSelectedDoctor?.let(::formatDoctorDisplayName).orEmpty(),
+                placeholder = "Search Approved Doctor",
+                enabled = !uiState.isSubmittingRx,
+                trailingIcon = Icons.Outlined.Search,
+                onClick = onOpenDoctorSearch
+            )
+
+            uiState.rxSelectedDoctor?.let { doc ->
+                SelectedDoctorSummaryBox(doctor = doc)
+
+                val chambers = doc.chambers.orEmpty()
+                if (chambers.isNotEmpty()) {
+                    val noneOption = "None (Optional)"
+                    val chamberLabels = listOf(noneOption) + chambers.map { c ->
+                        val cName = c.chamberName?.takeIf { it.isNotBlank() } ?: "Chamber #${c.chamberId}"
+                        val statusTag = if (c.status.equals("APPROVED", ignoreCase = true)) "" else " (Pending)"
+                        "$cName$statusTag"
+                    }
+                    val selectedLabel = uiState.rxSelectedChamber?.let { c ->
+                        val cName = c.chamberName?.takeIf { it.isNotBlank() } ?: "Chamber #${c.chamberId}"
+                        val statusTag = if (c.status.equals("APPROVED", ignoreCase = true)) "" else " (Pending)"
+                        "$cName$statusTag"
+                    } ?: ""
+
+                    CompactInlineDropdown(
+                        label = "Chamber (Optional)",
+                        selectedValue = selectedLabel,
+                        options = chamberLabels,
+                        placeholder = "Select Chamber (Optional)",
+                        enabled = !uiState.isSubmittingRx,
+                        onOptionSelected = { picked ->
+                            if (picked == noneOption) {
+                                onSelectChamber(null)
+                            } else {
+                                val index = chamberLabels.indexOf(picked) - 1
+                                onSelectChamber(chambers.getOrNull(index))
+                            }
+                        }
+                    )
+                }
+            }
+        }
+
+        // Section 2: Prescription Photo * & Notes
+        CompactSectionContainer(title = "Prescription Photo * & Notes") {
+            PrescriptionPhotoListField(
+                label = "Prescription Photo *",
+                buttonText = "Take Prescription Photo",
+                photoPaths = uiState.rxPhotoPaths,
+                enabled = !uiState.isSubmittingRx,
+                onTakePhotoClick = onTakeRxPhoto,
+                onPreviewPhoto = onPreviewPhoto,
+                onDeletePhoto = onDeleteRxPhoto
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Tagged Medicines (Optional)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+
+                OutlinedButton(
+                    onClick = onOpenMedicinePicker,
+                    enabled = !uiState.isSubmittingRx,
+                    shape = RoundedCornerShape(6.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(40.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp)
+                ) {
+                    Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Tag Medicine",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+
+                if (uiState.rxSelectedMedicines.isNotEmpty()) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        uiState.rxSelectedMedicines.forEach { med ->
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = med.displayName,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                                    )
+                                    IconButton(
+                                        onClick = { onRemoveMedicine(med.productId) },
+                                        enabled = !uiState.isSubmittingRx,
+                                        modifier = Modifier.size(20.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Close,
+                                            contentDescription = "Remove ${med.displayName}",
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = uiState.rxNotes,
+                onValueChange = onNotesChange,
+                enabled = !uiState.isSubmittingRx,
+                placeholder = {
+                    Text(
+                        text = "Notes (Optional, max 500 chars)",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                },
+                supportingText = {
+                    Text(
+                        text = "${uiState.rxNotes.length}/${CallDoctorViewModel.MAX_NOTES_LENGTH}",
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                },
+                minLines = 2,
+                maxLines = 4,
+                shape = RoundedCornerShape(4.dp),
+                textStyle = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        uiState.rxSubmitError?.let { error ->
+            Surface(
+                color = MaterialTheme.colorScheme.errorContainer,
+                shape = RoundedCornerShape(6.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = error,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(12.dp)
+                )
+            }
+        }
+
+        Button(
+            onClick = onSubmitRx,
+            enabled = uiState.canSubmitRx,
+            shape = RoundedCornerShape(6.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 16.dp)
+                .height(48.dp)
+        ) {
+            if (uiState.isSubmittingRx) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.onPrimary
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Submitting Rx...")
+            } else {
+                Text(
+                    text = "Submit Rx",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectedDoctorSummaryBox(doctor: DoctorSearchItemDto) {
+    val displayName = formatDoctorDisplayName(doctor)
+    val idAndClass = listOfNotNull(
+        "ID: ${doctor.doctorId}",
+        doctor.doctorClass?.takeIf { it.isNotBlank() }?.let { "Class: $it" }
+    ).joinToString(" • ")
+    val qualLine = listOfNotNull(
+        doctor.specialty?.takeIf { it.isNotBlank() }?.let { "Speciality: $it" },
+        doctor.degree?.takeIf { it.isNotBlank() }
+    ).joinToString(" • ")
+
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(
+                text = displayName,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = idAndClass,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            if (qualLine.isNotBlank()) {
+                Text(
+                    text = qualLine,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactChamberCard(
     chamber: DoctorChamberDto,
     isApproved: Boolean,
     isSelected: Boolean,
@@ -685,9 +1273,9 @@ private fun ChamberSelectionCard(
 ) {
     // Non-approved chambers stay visible for context but remain unselectable until Manager approval.
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(6.dp),
         color = if (isSelected) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
         } else {
             MaterialTheme.colorScheme.surface
         },
@@ -707,27 +1295,28 @@ private fun ChamberSelectionCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (isApproved) {
                 RadioButton(
                     selected = isSelected,
-                    onClick = onClick
+                    onClick = onClick,
+                    modifier = Modifier.size(22.dp)
                 )
             } else {
                 Icon(
                     imageVector = Icons.Outlined.HourglassTop,
                     contentDescription = "Pending Approval",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 8.dp)
+                    modifier = Modifier.size(20.dp)
                 )
             }
 
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -738,8 +1327,11 @@ private fun ChamberSelectionCard(
                         text = chamber.chamberName ?: "Chamber #${chamber.chamberId}",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
+                    Spacer(modifier = Modifier.width(6.dp))
                     if (!isApproved) {
                         BadgePill(
                             text = "Pending Approval",
@@ -771,7 +1363,7 @@ private fun ChamberSelectionCard(
                 if (meta.isNotBlank()) {
                     Text(
                         text = meta,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -781,7 +1373,7 @@ private fun ChamberSelectionCard(
 }
 
 @Composable
-private fun DoctorSearchDialog(
+private fun ApprovedDoctorSearchDialog(
     query: String,
     onQueryChange: (String) -> Unit,
     isLoading: Boolean,
@@ -790,34 +1382,107 @@ private fun DoctorSearchDialog(
     onSelectDoctor: (DoctorSearchItemDto) -> Unit,
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
+    val maxDialogHeight = with(LocalDensity.current) {
+        (LocalWindowInfo.current.containerSize.height * 0.82f).toDp()
+    }
+
+    Dialog(
         onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = "Search Approved Doctors",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-        },
-        text = {
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .wrapContentHeight()
+                .heightIn(max = maxDialogHeight),
+            shape = RoundedCornerShape(8.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 2.dp
+        ) {
             Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .wrapContentHeight()
+                    .padding(12.dp)
             ) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    singleLine = true,
-                    placeholder = { Text("Type name, phone, or BMDC...") },
-                    leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                    trailingIcon = {
+                Text(
+                    text = "Select Approved Doctor",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp)
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(4.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Search,
+                            contentDescription = "Search",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier.weight(1f),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            if (query.isEmpty()) {
+                                Text(
+                                    text = "Search by name, phone, or BMDC...",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            BasicTextField(
+                                value = query,
+                                onValueChange = onQueryChange,
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                    color = MaterialTheme.colorScheme.onSurface
+                                ),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                         if (query.isNotEmpty()) {
-                            IconButton(onClick = { onQueryChange("") }) {
-                                Icon(Icons.Outlined.Close, contentDescription = "Clear")
+                            IconButton(
+                                onClick = { onQueryChange("") },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "Clear",
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
-                    },
-                    modifier = Modifier.fillMaxWidth()
+                    }
+                }
+
+                Text(
+                    text = "Total : ${results.size}",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp, bottom = 10.dp)
                 )
 
                 when {
@@ -825,7 +1490,7 @@ private fun DoctorSearchDialog(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 24.dp),
+                                .padding(vertical = 28.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             CircularProgressIndicator()
@@ -836,7 +1501,11 @@ private fun DoctorSearchDialog(
                         Text(
                             text = errorMessage,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
+                            color = MaterialTheme.colorScheme.error,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 20.dp)
                         )
                     }
 
@@ -844,15 +1513,23 @@ private fun DoctorSearchDialog(
                         Text(
                             text = "Enter at least 2 characters to search approved doctors.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 24.dp, horizontal = 12.dp)
                         )
                     }
 
                     results.isEmpty() -> {
                         Text(
                             text = "No approved doctors matched \"$query\".",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 24.dp, horizontal = 12.dp)
                         )
                     }
 
@@ -860,42 +1537,67 @@ private fun DoctorSearchDialog(
                         LazyColumn(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(max = 300.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                .weight(1f, fill = false),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(vertical = 2.dp)
                         ) {
                             items(results, key = { it.doctorId }) { doctor ->
+                                val displayName = formatDoctorDisplayName(doctor)
+                                val idAndClass = listOfNotNull(
+                                    "ID: ${doctor.doctorId}",
+                                    doctor.doctorClass?.takeIf { it.isNotBlank() }?.let { "Class: $it" }
+                                ).joinToString(" • ")
+                                val metaLine = listOfNotNull(
+                                    doctor.designation?.takeIf { it.isNotBlank() }?.let { "Desig: $it" },
+                                    doctor.specialty?.takeIf { it.isNotBlank() }?.let { "Speciality: $it" },
+                                    doctor.degree?.takeIf { it.isNotBlank() }?.let { "Degree: $it" }
+                                ).joinToString(", ")
+                                val phoneAndBmdc = listOfNotNull(
+                                    doctor.phone?.takeIf { it.isNotBlank() }?.let { "Phone: $it" },
+                                    doctor.bmdcRegNo?.takeIf { it.isNotBlank() }?.let { "BMDC: $it" }
+                                ).joinToString(" • ")
+
                                 Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = MaterialTheme.colorScheme.surface,
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable { onSelectDoctor(doctor) }
                                 ) {
                                     Column(
-                                        modifier = Modifier.padding(12.dp),
+                                        modifier = Modifier.padding(10.dp),
                                         verticalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
                                         Text(
-                                            text = doctor.fullName ?: "DR.",
+                                            text = displayName,
                                             style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
                                         )
-                                        val info = listOfNotNull(
-                                            doctor.degree?.takeIf { it.isNotBlank() },
-                                            doctor.specialty?.takeIf { it.isNotBlank() },
-                                            doctor.doctorClass?.takeIf { it.isNotBlank() }?.let { "Class $it" }
-                                        ).joinToString(" • ")
-                                        if (info.isNotBlank()) {
+                                        Text(
+                                            text = idAndClass,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        if (metaLine.isNotBlank()) {
                                             Text(
-                                                text = info,
+                                                text = metaLine,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                        if (phoneAndBmdc.isNotBlank()) {
+                                            Text(
+                                                text = phoneAndBmdc,
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                         Text(
                                             text = "${doctor.chambers?.size ?: 0} chamber(s)",
-                                            style = MaterialTheme.typography.bodySmall,
+                                            style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.primary
                                         )
                                     }
@@ -904,42 +1606,57 @@ private fun DoctorSearchDialog(
                         }
                     }
                 }
-            }
-        },
-        confirmButton = {},
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close")
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    Button(
+                        onClick = onDismiss,
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.height(38.dp)
+                    ) {
+                        Text(
+                            text = "Close",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
             }
         }
-    )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CreateNewChamberModal(
     form: NewChamberFormState,
+    canAddMoreBrand: Boolean,
+    canRemoveExtraBrand: Boolean,
     gpsLocationName: String,
-    gpsLat: Double?,
-    gpsLng: Double?,
     gpsAccuracy: Float?,
     gpsTimestamp: String,
     isFetchingGps: Boolean,
     gpsError: String?,
     canSubmit: Boolean,
+    onChamberTypeSelected: (String) -> Unit,
     onChamberNameChange: (String) -> Unit,
     onChamberAddressChange: (String) -> Unit,
     onChamberPhoneChange: (String) -> Unit,
-    onWorkLocationChange: (String) -> Unit,
-    onPatientsChange: (String) -> Unit,
-    onOpenChamberTypePicker: () -> Unit,
+    onWorkLocationSelected: (String) -> Unit,
     onOpenTerritoryPicker: () -> Unit,
-    onOpenShiftPicker: () -> Unit,
+    onShiftSelected: (String) -> Unit,
     onOpenDaysPicker: () -> Unit,
+    onPatientsChange: (String) -> Unit,
     onOpenBrandPicker: (Int) -> Unit,
     onAddMoreBrand: () -> Unit,
+    onRemoveLastExtraBrand: () -> Unit,
+    onNotesChange: (String) -> Unit,
     onRefreshGps: () -> Unit,
     onCaptureNameplate: () -> Unit,
+    onPreviewNameplate: (String) -> Unit,
     onDeleteNameplate: () -> Unit,
     onSubmit: () -> Unit,
     onDismiss: () -> Unit
@@ -981,134 +1698,188 @@ private fun CreateNewChamberModal(
                     .imePadding()
                     .navigationBarsPadding()
                     .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                CallPickerField(
-                    label = "Chamber Type *",
-                    value = form.chamberType,
-                    onClick = onOpenChamberTypePicker,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                CompactSectionContainer(title = "Chamber Information") {
+                    CompactInlineDropdown(
+                        label = "Chamber Type *",
+                        selectedValue = form.chamberType,
+                        options = CreateDoctorDefaults.CHAMBER_TYPES,
+                        placeholder = "Select Chamber Type",
+                        enabled = !form.isSubmitting,
+                        onOptionSelected = onChamberTypeSelected
+                    )
 
-                OutlinedTextField(
-                    value = form.chamberName,
-                    onValueChange = onChamberNameChange,
-                    label = { Text("Chamber Name *") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                    CompactModalTextField(
+                        label = "Chamber Name *",
+                        value = form.chamberName,
+                        onValueChange = onChamberNameChange,
+                        enabled = !form.isSubmitting
+                    )
 
-                OutlinedTextField(
-                    value = form.chamberAddress,
-                    onValueChange = onChamberAddressChange,
-                    label = { Text("Chamber Address *") },
-                    minLines = 2,
-                    maxLines = 3,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                    CompactModalTextField(
+                        label = "Address *",
+                        value = form.chamberAddress,
+                        onValueChange = onChamberAddressChange,
+                        enabled = !form.isSubmitting,
+                        singleLine = false,
+                        minLines = 2
+                    )
 
-                OutlinedTextField(
-                    value = form.chamberPhone,
-                    onValueChange = onChamberPhoneChange,
-                    label = { Text("Chamber Phone (Optional)") },
-                    singleLine = true,
-                    isError = form.chamberPhoneError != null,
-                    supportingText = form.chamberPhoneError?.let { msg -> { Text(msg) } },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                    CompactModalTextField(
+                        label = "Chamber Phone Number *",
+                        value = form.chamberPhone,
+                        onValueChange = onChamberPhoneChange,
+                        enabled = !form.isSubmitting,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        isError = form.chamberPhoneError != null,
+                        errorMessage = form.chamberPhoneError
+                    )
 
-                OutlinedTextField(
-                    value = form.workLocation,
-                    onValueChange = onWorkLocationChange,
-                    label = { Text("Work Location (Optional)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                    CompactInlineDropdown(
+                        label = "Work Location",
+                        selectedValue = form.workLocation,
+                        options = CreateDoctorDefaults.WORK_LOCATIONS,
+                        placeholder = "Select Work Location",
+                        enabled = !form.isSubmitting,
+                        onOptionSelected = onWorkLocationSelected
+                    )
 
-                CallPickerField(
-                    label = "Territory *",
-                    value = form.selectedTerritoryName,
-                    onClick = onOpenTerritoryPicker,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                    CompactSelectorBox(
+                        label = "Territory *",
+                        value = form.selectedTerritoryName,
+                        placeholder = "Select Territory",
+                        enabled = !form.isSubmitting,
+                        trailingIcon = Icons.Outlined.ArrowDropDown,
+                        onClick = onOpenTerritoryPicker
+                    )
 
-                CallPickerField(
-                    label = "Visiting Shift *",
-                    value = form.visitingShift,
-                    onClick = onOpenShiftPicker,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                    CompactInlineDropdown(
+                        label = "Visiting Shift *",
+                        selectedValue = form.visitingShift,
+                        options = CreateDoctorDefaults.VISITING_SHIFTS,
+                        placeholder = "Select Visiting Shift",
+                        enabled = !form.isSubmitting,
+                        onOptionSelected = onShiftSelected
+                    )
 
-                CallPickerField(
-                    label = "Visiting Days *",
-                    value = form.visitingDays.joinToString(", "),
-                    enabled = form.visitingShift.isNotBlank(),
-                    placeholder = if (form.visitingShift.isBlank()) "Select Visiting Shift first" else "",
-                    onClick = onOpenDaysPicker,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                    CompactSelectorBox(
+                        label = "Visiting Days *",
+                        value = form.visitingDays.joinToString(", "),
+                        placeholder = if (form.visitingShift.isBlank()) {
+                            "Select Visiting Shift first"
+                        } else {
+                            "-- Select Visiting Days --"
+                        },
+                        enabled = !form.isSubmitting && form.visitingShift.isNotBlank(),
+                        trailingIcon = Icons.Outlined.ArrowDropDown,
+                        onClick = onOpenDaysPicker
+                    )
 
-                OutlinedTextField(
-                    value = form.patientsPerDay,
-                    onValueChange = onPatientsChange,
-                    label = { Text("Patients Per Day *") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    supportingText = {
-                        Text("0–10: Category C | 11–20: Category B | 21+: Category A")
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
+                    CompactModalTextField(
+                        label = "Patient Per Day *",
+                        value = form.patientsPerDay,
+                        onValueChange = onPatientsChange,
+                        enabled = !form.isSubmitting,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        supportingHint = "0–10: Category C | 11–20: Category B | 21+: Category A"
+                    )
 
-                HorizontalDivider()
-                Text(
-                    text = "Target Brands",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
-                )
-                form.targetBrands.forEachIndexed { idx, brand ->
-                    CallPickerField(
-                        label = "Brand ${idx + 1}",
-                        value = brand,
-                        onClick = { onOpenBrandPicker(idx) },
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Category : ",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = form.chamberCategory.ifBlank { "--" },
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+
+                // Mandatory 3 distinct Target Brands + More Brands
+                CompactSectionContainer(title = "Target Brand") {
+                    form.targetBrands.forEachIndexed { idx, brand ->
+                        val brandLabel = if (idx < 3) "Brand ${idx + 1}*" else "Brand ${idx + 1}"
+                        CompactTargetBrandRow(
+                            label = brandLabel,
+                            selectedBrand = brand,
+                            enabled = !form.isSubmitting,
+                            onClick = { onOpenBrandPicker(idx) }
+                        )
+                    }
+
+                    MoreBrandsControlBar(
+                        canAdd = !form.isSubmitting && canAddMoreBrand,
+                        canDelete = !form.isSubmitting && canRemoveExtraBrand,
+                        onAdd = onAddMoreBrand,
+                        onDelete = onRemoveLastExtraBrand
+                    )
+                }
+
+                // GPS, Nameplate Photo & Optional Notes
+                CompactSectionContainer(title = "GPS, Photo & Notes") {
+                    CompactGpsStatusBlock(
+                        locationName = gpsLocationName,
+                        accuracy = gpsAccuracy,
+                        timestamp = gpsTimestamp,
+                        distanceMeters = null,
+                        isFetching = isFetchingGps,
+                        gpsError = gpsError,
+                        onRefreshClick = onRefreshGps
+                    )
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    PrescriptionPhotoListField(
+                        label = "Name Plate/Signboard Photo *",
+                        buttonText = if (form.nameplatePhotoPath.isNullOrBlank()) {
+                            "Take Nameplate/Signboard Photo"
+                        } else {
+                            "Retake Nameplate/Signboard Photo"
+                        },
+                        photoPaths = listOfNotNull(form.nameplatePhotoPath?.takeIf { it.isNotBlank() }),
+                        enabled = !form.isSubmitting,
+                        onTakePhotoClick = onCaptureNameplate,
+                        onPreviewPhoto = onPreviewNameplate,
+                        onDeletePhoto = { onDeleteNameplate() }
+                    )
+
+                    OutlinedTextField(
+                        value = form.notes,
+                        onValueChange = onNotesChange,
+                        enabled = !form.isSubmitting,
+                        placeholder = {
+                            Text(
+                                text = "Notes (Optional, max 500 chars)",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        },
+                        supportingText = {
+                            Text(
+                                text = "${form.notes.length}/${CallDoctorViewModel.MAX_NOTES_LENGTH}",
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        },
+                        minLines = 1,
+                        maxLines = 3,
+                        shape = RoundedCornerShape(4.dp),
+                        textStyle = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-                TextButton(
-                    onClick = onAddMoreBrand,
-                    modifier = Modifier.align(Alignment.Start)
-                ) {
-                    Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Add more brand")
-                }
-
-                HorizontalDivider()
-                CallGpsStatusCard(
-                    locationName = gpsLocationName,
-                    lat = gpsLat,
-                    lng = gpsLng,
-                    accuracy = gpsAccuracy,
-                    timestamp = gpsTimestamp,
-                    distanceMeters = null,
-                    isFetching = isFetchingGps,
-                    gpsError = gpsError,
-                    onRefreshClick = onRefreshGps
-                )
-
-                PhotoCaptureField(
-                    label = "Capture Nameplate Photo *",
-                    photoPath = form.nameplatePhotoPath,
-                    onCaptureClick = onCaptureNameplate,
-                    onDeleteClick = onDeleteNameplate
-                )
 
                 form.errorMessage?.let { error ->
                     Surface(
                         color = MaterialTheme.colorScheme.errorContainer,
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(6.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
@@ -1123,24 +1894,38 @@ private fun CreateNewChamberModal(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 8.dp),
+                        .padding(bottom = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    OutlinedButton(
+                    Button(
                         onClick = onDismiss,
                         enabled = !form.isSubmitting,
+                        shape = RoundedCornerShape(6.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError
+                        ),
                         modifier = Modifier
                             .weight(1f)
-                            .height(50.dp)
+                            .height(48.dp)
                     ) {
-                        Text("Cancel")
+                        Text(
+                            text = "Cancel",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                     Button(
                         onClick = onSubmit,
                         enabled = canSubmit,
+                        shape = RoundedCornerShape(6.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ),
                         modifier = Modifier
                             .weight(1f)
-                            .height(50.dp)
+                            .height(48.dp)
                     ) {
                         if (form.isSubmitting) {
                             CircularProgressIndicator(
@@ -1151,7 +1936,11 @@ private fun CreateNewChamberModal(
                             Spacer(modifier = Modifier.width(8.dp))
                             Text("Saving...")
                         } else {
-                            Text("Submit Chamber")
+                            Text(
+                                text = "Submit",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
                 }
@@ -1160,40 +1949,663 @@ private fun CreateNewChamberModal(
     }
 }
 
+// --- Shared Compact Bordered UI Building Blocks (Matching CreateDoctorScreen.kt) ---
+
 @Composable
-private fun CallSectionCard(
+private fun CompactSectionContainer(
     title: String,
-    trailing: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Card(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+        shape = RoundedCornerShape(6.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(38.dp)
+                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)),
+                contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.outline)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                content = content
+            )
+        }
+    }
+}
+
+@Composable
+private fun CompactSelectorBox(
+    label: String,
+    value: String,
+    placeholder: String,
+    enabled: Boolean,
+    trailingIcon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary
+        )
+        Surface(
+            shape = RoundedCornerShape(4.dp),
+            color = if (enabled) {
+                MaterialTheme.colorScheme.surface
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+            },
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(46.dp)
+                .clickable(enabled = enabled, onClick = onClick)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = value.ifBlank { placeholder },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (value.isBlank()) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
-                if (trailing != null) {
-                    trailing()
+                Icon(
+                    imageVector = trailingIcon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CompactInlineDropdown(
+    label: String,
+    selectedValue: String,
+    options: List<String>,
+    placeholder: String,
+    enabled: Boolean,
+    onOptionSelected: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var expanded by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary
+        )
+        ExposedDropdownMenuBox(
+            expanded = expanded,
+            onExpandedChange = { if (enabled) expanded = !expanded },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Surface(
+                shape = RoundedCornerShape(4.dp),
+                color = if (enabled) {
+                    MaterialTheme.colorScheme.surface
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                },
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier
+                    .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = enabled)
+                    .fillMaxWidth()
+                    .height(46.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = selectedValue.ifBlank { placeholder },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (selectedValue.isBlank()) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
                 }
             }
-            content()
+
+            ExposedDropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false }
+            ) {
+                options.forEach { option ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = option,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (option == selectedValue) {
+                                    FontWeight.SemiBold
+                                } else {
+                                    FontWeight.Normal
+                                }
+                            )
+                        },
+                        onClick = {
+                            onOptionSelected(option)
+                            expanded = false
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactModalTextField(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    enabled: Boolean,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    singleLine: Boolean = true,
+    minLines: Int = 1,
+    isError: Boolean = false,
+    errorMessage: String? = null,
+    supportingHint: String? = null
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+        )
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            enabled = enabled,
+            singleLine = singleLine,
+            minLines = minLines,
+            isError = isError,
+            keyboardOptions = keyboardOptions,
+            shape = RoundedCornerShape(4.dp),
+            textStyle = MaterialTheme.typography.bodyMedium,
+            supportingText = when {
+                !errorMessage.isNullOrBlank() -> {
+                    { Text(text = errorMessage, style = MaterialTheme.typography.labelSmall) }
+                }
+                !supportingHint.isNullOrBlank() -> {
+                    { Text(text = supportingHint, style = MaterialTheme.typography.labelSmall) }
+                }
+                else -> null
+            },
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
+}
+
+@Composable
+private fun CompactTargetBrandRow(
+    label: String,
+    selectedBrand: String,
+    enabled: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (enabled) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
+            Text(
+                text = selectedBrand.ifBlank { " " },
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (enabled) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp, bottom = 4.dp)
+            )
+            HorizontalDivider(
+                thickness = 1.dp,
+                color = if (enabled) {
+                    MaterialTheme.colorScheme.outline
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant
+                }
+            )
+        }
+
+        IconButton(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = Modifier.size(38.dp)
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.Assignment,
+                contentDescription = "Select $label",
+                tint = if (enabled) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.size(26.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun MoreBrandsControlBar(
+    canAdd: Boolean,
+    canDelete: Boolean,
+    onAdd: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(4.dp),
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 2.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "More Brands",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onPrimary
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = if (canAdd) 1f else 0.45f),
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clickable(enabled = canAdd, onClick = onAdd)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.Add,
+                            contentDescription = "Add more brand",
+                            tint = MaterialTheme.colorScheme.primary.copy(alpha = if (canAdd) 1f else 0.55f),
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = if (canDelete) 1f else 0.45f),
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clickable(enabled = canDelete, onClick = onDelete)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Outlined.Delete,
+                            contentDescription = "Remove last extra brand",
+                            tint = MaterialTheme.colorScheme.primary.copy(alpha = if (canDelete) 1f else 0.55f),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactGpsStatusBlock(
+    locationName: String,
+    accuracy: Float?,
+    timestamp: String,
+    distanceMeters: Double?,
+    isFetching: Boolean,
+    gpsError: String?,
+    onRefreshClick: () -> Unit
+) {
+    val accuracyColor = when {
+        accuracy == null -> MaterialTheme.colorScheme.onSurfaceVariant
+        accuracy <= 25f -> Color(0xFF2E7D32)
+        accuracy <= 50f -> Color(0xFFEF6C00)
+        else -> MaterialTheme.colorScheme.error
+    }
+
+    val locationText = when {
+        isFetching && locationName.isBlank() -> "Fetching..."
+        locationName.isNotBlank() -> locationName
+        else -> "Not captured"
+    }
+
+    val accuracyText = if (accuracy != null) {
+        String.format(Locale.US, "Accuracy: %.3f meters", accuracy)
+    } else {
+        "Accuracy: Not captured"
+    }
+
+    val displayTimestamp = timestamp.replace(", ", " ").ifBlank { "--" }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = "Location: $locationText",
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.error
+        )
+
+        Text(
+            text = accuracyText,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Bold,
+            color = accuracyColor
+        )
+
+        if (distanceMeters != null) {
+            Text(
+                text = "Distance from chamber pin: ${distanceMeters.toInt()}m",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        if (accuracy != null && accuracy > 50f) {
+            Text(
+                text = "Accuracy must be <= 50m to submit",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error
+            )
+        } else if (!gpsError.isNullOrBlank()) {
+            Text(
+                text = gpsError,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(24.dp)
+        ) {
+            Text(
+                text = "Timestamp",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(
+                text = displayTimestamp,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+
+        Spacer(modifier = Modifier.height(2.dp))
+
+        Button(
+            onClick = onRefreshClick,
+            enabled = !isFetching,
+            shape = RoundedCornerShape(4.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+        ) {
+            if (isFetching) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp,
+                    color = MaterialTheme.colorScheme.onPrimary
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Capturing GPS...", style = MaterialTheme.typography.labelLarge)
+            } else {
+                Icon(
+                    imageVector = Icons.Outlined.GpsFixed,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = "Refresh GPS Location",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Medium
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PrescriptionPhotoListField(
+    label: String,
+    buttonText: String,
+    photoPaths: List<String>,
+    enabled: Boolean,
+    onTakePhotoClick: () -> Unit,
+    onPreviewPhoto: (String) -> Unit,
+    onDeletePhoto: (String) -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary
+        )
+
+        Button(
+            onClick = onTakePhotoClick,
+            enabled = enabled,
+            shape = RoundedCornerShape(4.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.PhotoCamera,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = buttonText,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        if (photoPaths.isNotEmpty()) {
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(photoPaths, key = { it }) { path ->
+                    ZoomablePhotoThumbnail(
+                        photoPath = path,
+                        enabled = enabled,
+                        onPreviewClick = { onPreviewPhoto(path) },
+                        onDeleteClick = { onDeletePhoto(path) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ZoomablePhotoThumbnail(
+    photoPath: String,
+    enabled: Boolean,
+    onPreviewClick: () -> Unit,
+    onDeleteClick: () -> Unit
+) {
+    val fileStamp = remember(photoPath) {
+        File(photoPath).let { "${it.lastModified()}_${it.length()}" }
+    }
+    val bitmap by produceState<ImageBitmap?>(initialValue = null, photoPath, fileStamp) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val options = BitmapFactory.Options().apply { inSampleSize = 4 }
+                BitmapFactory.decodeFile(photoPath, options)?.asImageBitmap()
+            }.getOrNull()
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .size(width = 132.dp, height = 140.dp)
+            .clickable(enabled = enabled, onClick = onPreviewClick)
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (bitmap != null) {
+                Image(
+                    bitmap = bitmap!!,
+                    contentDescription = "Captured Photo Thumbnail",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(6.dp))
+                )
+            } else {
+                Text(
+                    text = "Preview unavailable",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(8.dp)
+                )
+            }
+
+            // Zoom badge hint
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(6.dp)
+                    .size(28.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Outlined.ZoomIn,
+                        contentDescription = "Zoom Photo",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+
+            IconButton(
+                onClick = onDeleteClick,
+                enabled = enabled,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(4.dp)
+                    .size(30.dp)
+                    .background(
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                        shape = CircleShape
+                    )
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Delete,
+                    contentDescription = "Delete Photo",
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(17.dp)
+                )
+            }
         }
     }
 }
@@ -1205,161 +2617,24 @@ private fun BadgePill(
     contentColor: Color
 ) {
     Surface(
-        shape = RoundedCornerShape(50),
+        shape = RoundedCornerShape(4.dp),
         color = containerColor
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.SemiBold,
             color = contentColor,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
         )
     }
 }
 
-@Composable
-private fun CallPickerField(
-    label: String,
-    value: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    placeholder: String = ""
-) {
-    Box(modifier = modifier) {
-        OutlinedTextField(
-            value = value,
-            onValueChange = {},
-            readOnly = true,
-            enabled = enabled,
-            label = { Text(label) },
-            placeholder = if (placeholder.isNotBlank()) {
-                { Text(placeholder) }
-            } else {
-                null
-            },
-            trailingIcon = {
-                Icon(Icons.Outlined.ArrowDropDown, contentDescription = null)
-            },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .clickable(enabled = enabled, onClick = onClick)
-        )
-    }
-}
-
-@Composable
-private fun CallGpsStatusCard(
-    locationName: String,
-    lat: Double?,
-    lng: Double?,
-    accuracy: Float?,
-    timestamp: String,
-    distanceMeters: Double?,
-    isFetching: Boolean,
-    gpsError: String?,
-    onRefreshClick: () -> Unit
-) {
-    val accuracyColor = when {
-        accuracy == null -> MaterialTheme.colorScheme.onSurfaceVariant
-        accuracy <= 25f -> Color(0xFF1B8A4B)
-        accuracy <= 50f -> Color(0xFFB26A00)
-        else -> MaterialTheme.colorScheme.error
-    }
-
-    val accuracyLabel = when {
-        accuracy == null -> "Not captured"
-        accuracy <= 25f -> "${accuracy.roundToInt()}m (Excellent <= 25m)"
-        accuracy <= 50f -> "${accuracy.roundToInt()}m (Acceptable <= 50m)"
-        else -> "${accuracy.roundToInt()}m (Too low > 50m)"
-    }
-
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.GpsFixed,
-                    contentDescription = null,
-                    tint = accuracyColor
-                )
-                Text(
-                    text = if (locationName.isNotBlank()) locationName else "Fetching current location...",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            if (lat != null && lng != null) {
-                Text(
-                    text = String.format(Locale.US, "Coords: %.5f, %.5f", lat, lng),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Text(
-                text = "Accuracy: $accuracyLabel",
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.SemiBold,
-                color = accuracyColor
-            )
-
-            if (distanceMeters != null) {
-                Text(
-                    text = "Distance from chamber pin: ${distanceMeters.roundToInt()}m",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            if (timestamp.isNotBlank()) {
-                Text(
-                    text = "Captured: $timestamp",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            if (!gpsError.isNullOrBlank()) {
-                Text(
-                    text = gpsError,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
-                )
-            }
-
-            OutlinedButton(
-                onClick = onRefreshClick,
-                enabled = !isFetching,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                if (isFetching) {
-                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Capturing GPS...")
-                } else {
-                    Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Refresh GPS Location")
-                }
-            }
-        }
+private fun formatDoctorDisplayName(doctor: DoctorSearchItemDto): String {
+    val raw = doctor.fullName.orEmpty().trim().uppercase()
+    return when {
+        raw.isEmpty() -> "DR."
+        raw.startsWith("DR.") -> raw
+        else -> "DR. $raw"
     }
 }

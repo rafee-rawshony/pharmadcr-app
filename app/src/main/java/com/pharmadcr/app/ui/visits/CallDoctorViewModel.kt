@@ -10,12 +10,17 @@ import com.pharmadcr.app.data.remote.PharmaDcrApi
 import com.pharmadcr.app.data.remote.dto.ApiErrorResponse
 import com.pharmadcr.app.data.remote.dto.DoctorChamberDto
 import com.pharmadcr.app.data.remote.dto.DoctorSearchItemDto
+import com.pharmadcr.app.data.remote.dto.PrescriptionPayloadDto
+import com.pharmadcr.app.data.remote.dto.PrescriptionProductItemDto
+import com.pharmadcr.app.data.remote.dto.PrescriptionSyncRequest
 import com.pharmadcr.app.data.remote.dto.PromotionalItemReferenceDto
 import com.pharmadcr.app.data.remote.dto.ReferenceProductDto
 import com.pharmadcr.app.data.remote.dto.TerritoryReferenceDto
-import com.pharmadcr.app.ui.doctors.CreateDoctorViewModel
+import com.pharmadcr.app.ui.components.SearchableSelectItem
 import com.pharmadcr.app.util.ImageCompressor
 import com.pharmadcr.app.util.LocationHelper
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,7 +33,16 @@ import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.UUID
+
+enum class CallScreenMode(val label: String) {
+    DOCTOR_CALL("Doctor Call"),
+    CAPTURE_RX("Capture Rx")
+}
 
 data class SelectedPromoItem(
     val itemId: Int,
@@ -50,12 +64,15 @@ data class NewChamberFormState(
     val patientsPerDay: String = "",
     val chamberCategory: String = "",
     val targetBrands: List<String> = listOf("", "", ""),
+    val notes: String = "",
     val nameplatePhotoPath: String? = null,
     val isSubmitting: Boolean = false,
     val errorMessage: String? = null
 )
 
 data class CallDoctorUiState(
+    val selectedMode: CallScreenMode = CallScreenMode.DOCTOR_CALL,
+
     // Reference data
     val isLoadingReference: Boolean = false,
     val referenceError: String? = null,
@@ -65,15 +82,15 @@ data class CallDoctorUiState(
     val defaultTerritoryId: Int? = null,
     val defaultTerritoryName: String = "",
 
-    // Doctor search & selection
+    // Shared Approved Doctor Search Dialog
     val searchQuery: String = "",
     val isSearchingDoctors: Boolean = false,
     val doctorSearchError: String? = null,
     val searchResults: List<DoctorSearchItemDto> = emptyList(),
     val showDoctorSearchDialog: Boolean = false,
-    val selectedDoctor: DoctorSearchItemDto? = null,
 
-    // Shift & Chamber
+    // Tab 1: Doctor Call state
+    val selectedDoctor: DoctorSearchItemDto? = null,
     val visitShift: String = defaultShiftForTimeOfDay(),
     val chambers: List<DoctorChamberDto> = emptyList(),
     val isRefreshingChambers: Boolean = false,
@@ -81,12 +98,10 @@ data class CallDoctorUiState(
     val showCreateChamberModal: Boolean = false,
     val newChamberForm: NewChamberFormState = NewChamberFormState(),
     val chamberSubmittedConfirmation: String? = null,
-
-    // Brands & Promotional items
     val targetBrands: List<String> = listOf("", "", ""),
     val selectedPromoItems: List<SelectedPromoItem> = emptyList(),
 
-    // GPS & Prescription photo
+    // GPS (shared between Doctor Call, New Chamber, and Capture Rx metadata)
     val isFetchingGps: Boolean = false,
     val gpsLat: Double? = null,
     val gpsLng: Double? = null,
@@ -95,16 +110,47 @@ data class CallDoctorUiState(
     val gpsTimestamp: String = "",
     val gpsError: String? = null,
     val distanceMeters: Double? = null,
-    val prescriptionPhotoPath: String? = null,
 
-    // Submit state
+    // Mandatory Prescription Photos for Doctor Call
+    val prescriptionPhotoPaths: List<String> = emptyList(),
+
+    // Tab 1 submit state
     val isSubmitting: Boolean = false,
     val submitError: String? = null,
-    val submitSuccessMessage: String? = null
+    val submitSuccessMessage: String? = null,
+
+    // Tab 2: Post-Call Capture Rx state
+    val rxSelectedDoctor: DoctorSearchItemDto? = null,
+    val rxSelectedChamber: DoctorChamberDto? = null,
+    val rxPhotoPaths: List<String> = emptyList(),
+    val rxSelectedMedicines: List<ReferenceProductDto> = emptyList(),
+    val rxNotes: String = "",
+    val isSubmittingRx: Boolean = false,
+    val rxSubmitError: String? = null,
+    val rxSubmitSuccessMessage: String? = null
 ) {
+    val uniqueProductCount: Int
+        get() = products
+            .map { (it.brandName?.trim()?.takeIf { b -> b.isNotBlank() } ?: it.displayName).lowercase() }
+            .distinct()
+            .size
+
+    val canAddMoreCallBrandSlot: Boolean
+        get() = targetBrands.size < uniqueProductCount
+
+    val canRemoveExtraCallBrandSlot: Boolean
+        get() = targetBrands.size > 3
+
+    val canAddMoreChamberBrandSlot: Boolean
+        get() = newChamberForm.targetBrands.size < uniqueProductCount
+
+    val canRemoveExtraChamberBrandSlot: Boolean
+        get() = newChamberForm.targetBrands.size > 3
+
     val isGpsAcceptable: Boolean
         get() = gpsLat != null && gpsLng != null && gpsAccuracy != null && gpsAccuracy <= 50f
 
+    // Enforce approved chamber, <= 50m GPS accuracy, shift, and >= 1 mandatory prescription photo.
     val canSubmitCall: Boolean
         get() {
             val chamberApproved = selectedChamber?.status?.equals("APPROVED", ignoreCase = true) == true
@@ -113,13 +159,19 @@ data class CallDoctorUiState(
                 selectedChamber != null &&
                 chamberApproved &&
                 visitShift.isNotBlank() &&
-                isGpsAcceptable
+                isGpsAcceptable &&
+                prescriptionPhotoPaths.isNotEmpty()
         }
 
+    // Synced with backend rules: mandatory Chamber Phone (7–15 digits, 11 if starting with 01) & 3 distinct Target Brands.
     val canSubmitNewChamber: Boolean
         get() {
             val f = newChamberForm
-            val phoneOk = f.chamberPhone.isEmpty() || CreateDoctorViewModel.PHONE_REGEX.matches(f.chamberPhone)
+            val phoneOk = CallDoctorViewModel.isValidChamberPhone(f.chamberPhone)
+            val mandatoryBrands = f.targetBrands.take(3).map { it.trim().lowercase() }
+            val brandsOk = f.targetBrands.size >= 3 &&
+                mandatoryBrands.all { it.isNotEmpty() } &&
+                mandatoryBrands.distinct().size == 3
             return !f.isSubmitting &&
                 selectedDoctor != null &&
                 f.chamberType.isNotBlank() &&
@@ -130,11 +182,19 @@ data class CallDoctorUiState(
                 f.visitingShift.isNotBlank() &&
                 f.visitingDays.isNotEmpty() &&
                 f.patientsPerDay.toIntOrNull() != null &&
+                brandsOk &&
                 isGpsAcceptable &&
                 !f.nameplatePhotoPath.isNullOrBlank()
         }
 
+    val canSubmitRx: Boolean
+        get() = !isSubmittingRx &&
+            rxSelectedDoctor != null &&
+            rxPhotoPaths.isNotEmpty()
+
     companion object {
+        val CALL_SHIFTS = listOf("Morning", "Evening")
+
         fun defaultShiftForTimeOfDay(): String {
             val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
             return if (hour < 15) "Morning" else "Evening"
@@ -148,12 +208,33 @@ class CallDoctorViewModel(
     private val appContext: Context
 ) : ViewModel() {
 
+    companion object {
+        const val MAX_NOTES_LENGTH = 500
+
+        // Matches latest backend validation: 7–15 digits total, and strictly 11 digits when starting with "01".
+        fun isValidChamberPhone(digits: String): Boolean {
+            if (digits.length !in 7..15) return false
+            return if (digits.startsWith("01")) digits.length == 11 else true
+        }
+    }
+
     private val gson = Gson()
     private val _uiState = MutableStateFlow(CallDoctorUiState())
     val uiState: StateFlow<CallDoctorUiState> = _uiState.asStateFlow()
+    private var doctorSearchJob: Job? = null
 
     init {
         loadMasterReference()
+    }
+
+    fun onModeSelected(mode: CallScreenMode) {
+        _uiState.update {
+            it.copy(
+                selectedMode = mode,
+                submitError = null,
+                rxSubmitError = null
+            )
+        }
     }
 
     fun loadMasterReference() {
@@ -203,7 +284,7 @@ class CallDoctorViewModel(
         }
     }
 
-    // --- Doctor Search ---
+    // --- Approved Doctor Search ---
 
     fun openDoctorSearchDialog() {
         _uiState.update {
@@ -216,18 +297,22 @@ class CallDoctorViewModel(
     }
 
     fun closeDoctorSearchDialog() {
+        doctorSearchJob?.cancel()
         _uiState.update { it.copy(showDoctorSearchDialog = false) }
     }
 
     fun searchDoctors(query: String) {
         _uiState.update { it.copy(searchQuery = query, doctorSearchError = null) }
+        doctorSearchJob?.cancel()
+
         val trimmed = query.trim()
         if (trimmed.length < 2) {
             _uiState.update { it.copy(searchResults = emptyList(), isSearchingDoctors = false) }
             return
         }
 
-        viewModelScope.launch {
+        doctorSearchJob = viewModelScope.launch {
+            delay(250L)
             _uiState.update { it.copy(isSearchingDoctors = true, doctorSearchError = null) }
             try {
                 val response = api.searchDoctors(
@@ -264,6 +349,23 @@ class CallDoctorViewModel(
     }
 
     fun selectDoctor(doctor: DoctorSearchItemDto) {
+        if (_uiState.value.selectedMode == CallScreenMode.CAPTURE_RX) {
+            val approvedChambers = doctor.chambers.orEmpty().filter {
+                it.status.equals("APPROVED", ignoreCase = true)
+            }
+            val autoChamber = if (approvedChambers.size == 1) approvedChambers.first() else null
+            _uiState.update {
+                it.copy(
+                    rxSelectedDoctor = doctor,
+                    rxSelectedChamber = autoChamber,
+                    showDoctorSearchDialog = false,
+                    rxSubmitError = null,
+                    rxSubmitSuccessMessage = null
+                )
+            }
+            return
+        }
+
         val doctorChambers = doctor.chambers.orEmpty()
         // Auto-select only if there is a single APPROVED chamber; pending chambers stay disabled until Manager approval.
         val approvedChambers = doctorChambers.filter { it.status.equals("APPROVED", ignoreCase = true) }
@@ -309,12 +411,23 @@ class CallDoctorViewModel(
                             updatedChambers.firstOrNull {
                                 it.chamberId == prev.chamberId && it.status.equals("APPROVED", ignoreCase = true)
                             }
+                        } ?: updatedChambers
+                            .filter { it.status.equals("APPROVED", ignoreCase = true) }
+                            .takeIf { it.size == 1 }
+                            ?.firstOrNull()
+
+                        val activeBrands = if (state.targetBrands.all { it.isBlank() } && keptSelection != null) {
+                            padBrandSlots(keptSelection.targetBrands.orEmpty())
+                        } else {
+                            state.targetBrands
                         }
+
                         state.copy(
                             isRefreshingChambers = false,
                             selectedDoctor = updated,
                             chambers = updatedChambers,
                             selectedChamber = keptSelection,
+                            targetBrands = activeBrands,
                             distanceMeters = computeChamberDistance(state.gpsLat, state.gpsLng, keptSelection)
                         )
                     }
@@ -347,7 +460,7 @@ class CallDoctorViewModel(
         }
     }
 
-    // --- Create New Chamber Modal ---
+    // --- Create New Chamber Modal (Synced with Backend Rules) ---
 
     fun openCreateChamberModal() {
         _uiState.update { state ->
@@ -394,11 +507,12 @@ class CallDoctorViewModel(
     }
 
     fun onNewChamberPhoneChange(input: String) {
-        val digits = input.filter { it.isDigit() }.take(11)
-        val error = if (digits.isNotEmpty() && !CreateDoctorViewModel.PHONE_REGEX.matches(digits)) {
-            "Enter a valid 11-digit mobile number starting with 01"
-        } else {
-            null
+        val digits = input.filter { it.isDigit() }.take(15)
+        val error = when {
+            digits.isEmpty() -> null
+            digits.startsWith("01") && digits.length != 11 -> "Must be 11 digits when starting with 01"
+            digits.length !in 7..15 -> "Enter 7–15 digits (11 digits if starting with 01)"
+            else -> null
         }
         _uiState.update {
             it.copy(
@@ -410,7 +524,7 @@ class CallDoctorViewModel(
         }
     }
 
-    fun onNewChamberWorkLocationChange(location: String) {
+    fun onNewChamberWorkLocationSelected(location: String) {
         _uiState.update { it.copy(newChamberForm = it.newChamberForm.copy(workLocation = location)) }
     }
 
@@ -452,6 +566,15 @@ class CallDoctorViewModel(
         }
     }
 
+    fun newChamberTargetBrandItems(slotIndex: Int): List<SearchableSelectItem> {
+        val selectedInOtherSlots = _uiState.value.newChamberForm.targetBrands
+            .filterIndexed { idx, value -> idx != slotIndex && value.isNotBlank() }
+            .map { it.trim().lowercase() }
+            .toSet()
+
+        return buildProductSelectItems().filterNot { it.title.lowercase() in selectedInOtherSlots }
+    }
+
     fun onNewChamberTargetBrandSelected(index: Int, brandName: String) {
         _uiState.update { state ->
             val updated = state.newChamberForm.targetBrands.toMutableList()
@@ -462,17 +585,40 @@ class CallDoctorViewModel(
 
     fun addNewChamberBrandSlot() {
         _uiState.update { state ->
-            state.copy(
-                newChamberForm = state.newChamberForm.copy(
-                    targetBrands = state.newChamberForm.targetBrands + ""
+            if (state.newChamberForm.targetBrands.size >= state.uniqueProductCount) {
+                state
+            } else {
+                state.copy(
+                    newChamberForm = state.newChamberForm.copy(
+                        targetBrands = state.newChamberForm.targetBrands + ""
+                    )
                 )
-            )
+            }
+        }
+    }
+
+    fun removeLastExtraNewChamberBrandSlot() {
+        _uiState.update { state ->
+            if (state.newChamberForm.targetBrands.size <= 3) {
+                state
+            } else {
+                state.copy(
+                    newChamberForm = state.newChamberForm.copy(
+                        targetBrands = state.newChamberForm.targetBrands.dropLast(1)
+                    )
+                )
+            }
+        }
+    }
+
+    fun onNewChamberNotesChange(input: String) {
+        _uiState.update {
+            it.copy(newChamberForm = it.newChamberForm.copy(notes = input.take(MAX_NOTES_LENGTH)))
         }
     }
 
     fun onNewChamberNameplateCaptured(newPath: String) {
         val oldPath = _uiState.value.newChamberForm.nameplatePhotoPath
-        // Remove previous temporary capture from app-private cache on retake to avoid orphan files.
         if (oldPath != null && oldPath != newPath) {
             runCatching { File(oldPath).delete() }
         }
@@ -534,6 +680,7 @@ class CallDoctorViewModel(
                     "chamber_type" to form.chamberType.trim().asTextBody(),
                     "chamber_name" to form.chamberName.trim().asTextBody(),
                     "chamber_address" to form.chamberAddress.trim().asTextBody(),
+                    "chamber_phone" to form.chamberPhone.trim().asTextBody(),
                     "territory_id" to (form.selectedTerritoryId ?: 0).toString().asTextBody(),
                     "visiting_shift" to form.visitingShift.trim().asTextBody(),
                     "visiting_days" to gson.toJson(form.visitingDays).asTextBody(),
@@ -548,11 +695,11 @@ class CallDoctorViewModel(
                     "gps_accuracy" to (state.gpsAccuracy ?: 0f).toString().asTextBody(),
                     "gps_timestamp" to state.gpsTimestamp.asTextBody()
                 )
-                if (form.chamberPhone.isNotBlank()) {
-                    fields["chamber_phone"] = form.chamberPhone.trim().asTextBody()
-                }
                 if (form.workLocation.isNotBlank()) {
                     fields["work_location"] = form.workLocation.trim().asTextBody()
+                }
+                if (form.notes.isNotBlank()) {
+                    fields["notes"] = form.notes.trim().asTextBody()
                 }
 
                 val response = api.createDoctorChamber(
@@ -564,6 +711,8 @@ class CallDoctorViewModel(
 
                 if (response.isSuccessful && body?.success == true) {
                     runCatching { originalFile.delete() }
+                    val confirmMessage = body.message?.takeIf { it.isNotBlank() }
+                        ?: "Chamber submitted successfully."
                     _uiState.update {
                         it.copy(
                             showCreateChamberModal = false,
@@ -571,8 +720,7 @@ class CallDoctorViewModel(
                                 selectedTerritoryId = it.defaultTerritoryId,
                                 selectedTerritoryName = it.defaultTerritoryName
                             ),
-                            chamberSubmittedConfirmation =
-                                "Chamber submitted for Manager approval. You can log a call here once it is approved."
+                            chamberSubmittedConfirmation = confirmMessage
                         )
                     }
                     refreshSelectedDoctorChambers()
@@ -607,7 +755,37 @@ class CallDoctorViewModel(
         }
     }
 
-    // --- Target Brands & Promotional Items ---
+    // --- Target Brands & Promotional Items (Doctor Call) ---
+
+    fun callTargetBrandItems(slotIndex: Int): List<SearchableSelectItem> {
+        val selectedInOtherSlots = _uiState.value.targetBrands
+            .filterIndexed { idx, value -> idx != slotIndex && value.isNotBlank() }
+            .map { it.trim().lowercase() }
+            .toSet()
+
+        return buildProductSelectItems().filterNot { it.title.lowercase() in selectedInOtherSlots }
+    }
+
+    fun toggleChamberBrandChip(brandName: String) {
+        val trimmed = brandName.trim()
+        if (trimmed.isEmpty()) return
+
+        _uiState.update { state ->
+            val current = state.targetBrands.toMutableList()
+            val existingIndex = current.indexOfFirst { it.equals(trimmed, ignoreCase = true) }
+            if (existingIndex >= 0) {
+                current[existingIndex] = ""
+            } else {
+                val emptyIdx = current.indexOfFirst { it.isBlank() }
+                if (emptyIdx >= 0) {
+                    current[emptyIdx] = trimmed
+                } else if (current.size < state.uniqueProductCount) {
+                    current.add(trimmed)
+                }
+            }
+            state.copy(targetBrands = current)
+        }
+    }
 
     fun onTargetBrandSelected(index: Int, brandName: String) {
         _uiState.update { state ->
@@ -618,7 +796,38 @@ class CallDoctorViewModel(
     }
 
     fun addMoreBrandSlot() {
-        _uiState.update { state -> state.copy(targetBrands = state.targetBrands + "") }
+        _uiState.update { state ->
+            if (state.targetBrands.size >= state.uniqueProductCount) {
+                state
+            } else {
+                state.copy(targetBrands = state.targetBrands + "")
+            }
+        }
+    }
+
+    fun removeLastExtraBrandSlot() {
+        _uiState.update { state ->
+            if (state.targetBrands.size <= 3) {
+                state
+            } else {
+                state.copy(targetBrands = state.targetBrands.dropLast(1))
+            }
+        }
+    }
+
+    fun promotionalSelectItems(): List<SearchableSelectItem> {
+        return _uiState.value.promotionalItems
+            .map { item ->
+                val subtitle = listOfNotNull(
+                    item.itemType?.trim()?.takeIf { it.isNotBlank() },
+                    item.unit?.trim()?.takeIf { it.isNotBlank() },
+                    item.availableQty?.let { "Stock: $it" }
+                ).joinToString(" • ").takeIf { it.isNotBlank() }
+                SearchableSelectItem(
+                    title = item.displayName,
+                    subtitle = subtitle
+                )
+            }
     }
 
     fun addPromotionalItem(item: PromotionalItemReferenceDto) {
@@ -653,7 +862,7 @@ class CallDoctorViewModel(
         }
     }
 
-    // --- GPS & Prescription Photo ---
+    // --- GPS & Prescription Photos ---
 
     fun refreshGpsLocation() {
         viewModelScope.launch {
@@ -699,23 +908,105 @@ class CallDoctorViewModel(
     }
 
     fun onPrescriptionPhotoCaptured(newPath: String) {
-        val oldPath = _uiState.value.prescriptionPhotoPath
-        // Delete previous temp prescription file on retake so cache stays clean.
-        if (oldPath != null && oldPath != newPath) {
-            runCatching { File(oldPath).delete() }
+        _uiState.update { state ->
+            if (newPath in state.prescriptionPhotoPaths) {
+                state
+            } else {
+                state.copy(
+                    prescriptionPhotoPaths = state.prescriptionPhotoPaths + newPath,
+                    submitError = null
+                )
+            }
         }
-        _uiState.update { it.copy(prescriptionPhotoPath = newPath) }
     }
 
-    fun deletePrescriptionPhoto() {
-        val oldPath = _uiState.value.prescriptionPhotoPath
-        if (oldPath != null) {
-            runCatching { File(oldPath).delete() }
+    fun deletePrescriptionPhoto(path: String) {
+        runCatching { File(path).delete() }
+        _uiState.update { state ->
+            state.copy(prescriptionPhotoPaths = state.prescriptionPhotoPaths.filterNot { it == path })
         }
-        _uiState.update { it.copy(prescriptionPhotoPath = null) }
     }
 
-    // --- Submit Call ---
+    // --- Tab 2: Post-Call Capture Rx ---
+
+    fun onRxChamberSelected(chamber: DoctorChamberDto?) {
+        _uiState.update { it.copy(rxSelectedChamber = chamber) }
+    }
+
+    fun onRxPhotoCaptured(newPath: String) {
+        _uiState.update { state ->
+            if (newPath in state.rxPhotoPaths) {
+                state
+            } else {
+                state.copy(
+                    rxPhotoPaths = state.rxPhotoPaths + newPath,
+                    rxSubmitError = null,
+                    rxSubmitSuccessMessage = null
+                )
+            }
+        }
+    }
+
+    fun deleteRxPhoto(path: String) {
+        runCatching { File(path).delete() }
+        _uiState.update { state ->
+            state.copy(rxPhotoPaths = state.rxPhotoPaths.filterNot { it == path })
+        }
+    }
+
+    fun rxMedicineSelectItems(): List<SearchableSelectItem> {
+        val selectedIds = _uiState.value.rxSelectedMedicines.map { it.productId }.toSet()
+        return _uiState.value.products
+            .filterNot { it.productId in selectedIds }
+            .map { product ->
+                val brand = product.brandName?.trim()?.takeIf { it.isNotBlank() } ?: product.displayName
+                val subtitle = listOfNotNull(
+                    product.genericName?.trim()?.takeIf { it.isNotBlank() },
+                    product.strength?.trim()?.takeIf { it.isNotBlank() }
+                ).joinToString(" / ").takeIf { it.isNotBlank() }
+                SearchableSelectItem(
+                    title = product.displayName,
+                    subtitle = subtitle ?: brand,
+                    keywords = listOfNotNull(brand, product.dosageForm, product.category).joinToString(" ")
+                )
+            }
+    }
+
+    fun addRxMedicineByDisplayName(displayName: String) {
+        val product = _uiState.value.products.firstOrNull {
+            it.displayName.equals(displayName, ignoreCase = true)
+        } ?: return
+        _uiState.update { state ->
+            if (state.rxSelectedMedicines.any { it.productId == product.productId }) {
+                state
+            } else {
+                state.copy(rxSelectedMedicines = state.rxSelectedMedicines + product)
+            }
+        }
+    }
+
+    fun removeRxMedicine(productId: Int) {
+        _uiState.update { state ->
+            state.copy(rxSelectedMedicines = state.rxSelectedMedicines.filterNot { it.productId == productId })
+        }
+    }
+
+    fun onRxNotesChange(input: String) {
+        _uiState.update { it.copy(rxNotes = input.take(MAX_NOTES_LENGTH)) }
+    }
+
+    fun dismissRxSuccessMessage() {
+        _uiState.update { it.copy(rxSubmitSuccessMessage = null) }
+    }
+
+    fun clearAllCapturedPhotos() {
+        val state = _uiState.value
+        state.prescriptionPhotoPaths.forEach { path -> runCatching { File(path).delete() } }
+        state.rxPhotoPaths.forEach { path -> runCatching { File(path).delete() } }
+        state.newChamberForm.nameplatePhotoPath?.let { path -> runCatching { File(path).delete() } }
+    }
+
+    // --- Submit Call (Doctor Call Tab) ---
 
     fun submitCall() {
         val state = _uiState.value
@@ -728,22 +1019,28 @@ class CallDoctorViewModel(
 
             val compressedTempFiles = mutableListOf<File>()
             try {
-                val prescriptionPart = state.prescriptionPhotoPath?.takeIf { it.isNotBlank() }?.let { path ->
-                    val originalFile = File(path)
-                    if (originalFile.exists()) {
-                        val compressed = ImageCompressor.compressForUpload(appContext, originalFile.absolutePath)
-                        if (compressed.absolutePath != originalFile.absolutePath) {
-                            compressedTempFiles += compressed
-                        }
-                        MultipartBody.Part.createFormData(
-                            "prescription_photo",
-                            compressed.name,
-                            compressed.asRequestBody("image/jpeg".toMediaType())
+                // Mandatory prescription enforcement: attach primary Rx photo directly to /api/v1/visits.
+                val primaryPath = state.prescriptionPhotoPaths.firstOrNull()
+                val primaryFile = primaryPath?.let { File(it) }?.takeIf { it.exists() }
+                if (primaryFile == null) {
+                    _uiState.update {
+                        it.copy(
+                            isSubmitting = false,
+                            submitError = "At least 1 prescription photo is required to submit a call."
                         )
-                    } else {
-                        null
                     }
+                    return@launch
                 }
+
+                val compressed = ImageCompressor.compressForUpload(appContext, primaryFile.absolutePath)
+                if (compressed.absolutePath != primaryFile.absolutePath) {
+                    compressedTempFiles += compressed
+                }
+                val prescriptionPart = MultipartBody.Part.createFormData(
+                    "prescription_photo",
+                    compressed.name,
+                    compressed.asRequestBody("image/jpeg".toMediaType())
+                )
 
                 val textType = "text/plain".toMediaType()
                 fun String.asTextBody(): RequestBody = toRequestBody(textType)
@@ -778,11 +1075,25 @@ class CallDoctorViewModel(
                 val body = response.body()
 
                 if (response.isSuccessful && body?.success == true) {
-                    state.prescriptionPhotoPath?.let { path -> runCatching { File(path).delete() } }
+                    // Best-effort upload for any extra prescription photos beyond the primary call attachment.
+                    val extraPaths = state.prescriptionPhotoPaths.drop(1)
+                    if (extraPaths.isNotEmpty()) {
+                        uploadExtraPrescriptionsBestEffort(
+                            photoPaths = extraPaths,
+                            doctorId = doctor.doctorId,
+                            remarks = "Chamber: ${chamber.chamberName ?: "#${chamber.chamberId}"}",
+                            lat = state.gpsLat,
+                            lng = state.gpsLng,
+                            compressedTempFiles = compressedTempFiles
+                        )
+                    }
+
+                    state.prescriptionPhotoPaths.forEach { path -> runCatching { File(path).delete() } }
                     _uiState.update {
                         it.copy(
                             isSubmitting = false,
-                            submitSuccessMessage = body.message ?: "Doctor call submitted successfully."
+                            submitSuccessMessage = body.message?.takeIf { msg -> msg.isNotBlank() }
+                                ?: "Doctor call submitted successfully."
                         )
                     }
                 } else {
@@ -805,6 +1116,182 @@ class CallDoctorViewModel(
                 }
             }
         }
+    }
+
+    // --- Submit Post-Call Rx (Capture Rx Tab) ---
+
+    fun submitRx() {
+        val state = _uiState.value
+        val doctor = state.rxSelectedDoctor ?: return
+        if (!state.canSubmitRx) return
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isSubmittingRx = true,
+                    rxSubmitError = null,
+                    rxSubmitSuccessMessage = null
+                )
+            }
+
+            val compressedTempFiles = mutableListOf<File>()
+            try {
+                val captureDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                val medicineItems = state.rxSelectedMedicines
+                    .distinctBy { it.productId }
+                    .map { PrescriptionProductItemDto(productId = it.productId) }
+                val remarks = buildList {
+                    state.rxSelectedChamber?.chamberName?.takeIf { it.isNotBlank() }?.let {
+                        add("Chamber: $it")
+                    }
+                    state.rxNotes.trim().takeIf { it.isNotEmpty() }?.let { add(it) }
+                }.joinToString(" | ").takeIf { it.isNotBlank() }
+
+                val payloads = mutableListOf<PrescriptionPayloadDto>()
+                for (path in state.rxPhotoPaths) {
+                    val originalFile = File(path)
+                    if (!originalFile.exists()) {
+                        _uiState.update {
+                            it.copy(
+                                isSubmittingRx = false,
+                                rxSubmitError = "A captured prescription photo is missing. Please retake."
+                            )
+                        }
+                        return@launch
+                    }
+
+                    val compressed = ImageCompressor.compressForUpload(appContext, originalFile.absolutePath)
+                    if (compressed.absolutePath != originalFile.absolutePath) {
+                        compressedTempFiles += compressed
+                    }
+
+                    val imagePart = MultipartBody.Part.createFormData(
+                        "image",
+                        compressed.name,
+                        compressed.asRequestBody("image/jpeg".toMediaType())
+                    )
+                    val typeBody = "prescription".toRequestBody("text/plain".toMediaType())
+
+                    val uploadResp = api.uploadImage(image = imagePart, type = typeBody)
+                    val uploadBody = uploadResp.body()
+                    if (!uploadResp.isSuccessful || uploadBody?.success != true || uploadBody.imageUrl.isNullOrBlank()) {
+                        val errMsg = uploadBody?.message ?: parseError(
+                            uploadResp.errorBody()?.string(),
+                            "Failed to upload prescription image (${uploadResp.code()})."
+                        )
+                        _uiState.update { it.copy(isSubmittingRx = false, rxSubmitError = errMsg) }
+                        return@launch
+                    }
+
+                    payloads += PrescriptionPayloadDto(
+                        prescriptionId = UUID.randomUUID().toString(),
+                        doctorId = doctor.doctorId,
+                        captureDate = captureDate,
+                        imageUrl = uploadBody.imageUrl,
+                        latitude = state.gpsLat,
+                        longitude = state.gpsLng,
+                        remarks = remarks,
+                        items = medicineItems
+                    )
+                }
+
+                val syncResp = api.syncPrescriptions(PrescriptionSyncRequest(prescriptions = payloads))
+                val syncBody = syncResp.body()
+                if (syncResp.isSuccessful && syncBody?.success == true) {
+                    state.rxPhotoPaths.forEach { path -> runCatching { File(path).delete() } }
+                    val msg = syncBody.message?.takeIf { it.isNotBlank() }
+                        ?: "Prescription captured for ${doctor.fullName ?: "Doctor"}."
+                    _uiState.update {
+                        it.copy(
+                            isSubmittingRx = false,
+                            rxSelectedDoctor = null,
+                            rxSelectedChamber = null,
+                            rxPhotoPaths = emptyList(),
+                            rxSelectedMedicines = emptyList(),
+                            rxNotes = "",
+                            rxSubmitSuccessMessage = msg
+                        )
+                    }
+                } else {
+                    val errMsg = syncBody?.message ?: parseError(
+                        syncResp.errorBody()?.string(),
+                        "Failed to submit prescription (${syncResp.code()})."
+                    )
+                    _uiState.update { it.copy(isSubmittingRx = false, rxSubmitError = errMsg) }
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isSubmittingRx = false,
+                        rxSubmitError = e.message ?: "Network error while submitting prescription."
+                    )
+                }
+            } finally {
+                compressedTempFiles.forEach { file ->
+                    if (file.exists()) runCatching { file.delete() }
+                }
+            }
+        }
+    }
+
+    private suspend fun uploadExtraPrescriptionsBestEffort(
+        photoPaths: List<String>,
+        doctorId: Int,
+        remarks: String?,
+        lat: Double?,
+        lng: Double?,
+        compressedTempFiles: MutableList<File>
+    ) {
+        val captureDate = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+        val payloads = mutableListOf<PrescriptionPayloadDto>()
+        for (path in photoPaths) {
+            val file = File(path)
+            if (!file.exists()) continue
+            val compressed = ImageCompressor.compressForUpload(appContext, file.absolutePath)
+            if (compressed.absolutePath != file.absolutePath) {
+                compressedTempFiles += compressed
+            }
+            val imagePart = MultipartBody.Part.createFormData(
+                "image",
+                compressed.name,
+                compressed.asRequestBody("image/jpeg".toMediaType())
+            )
+            val typeBody = "prescription".toRequestBody("text/plain".toMediaType())
+            val resp = runCatching { api.uploadImage(image = imagePart, type = typeBody) }.getOrNull()
+            val url = resp?.takeIf { it.isSuccessful }?.body()?.takeIf { it.success }?.imageUrl
+            if (!url.isNullOrBlank()) {
+                payloads += PrescriptionPayloadDto(
+                    prescriptionId = UUID.randomUUID().toString(),
+                    doctorId = doctorId,
+                    captureDate = captureDate,
+                    imageUrl = url,
+                    latitude = lat,
+                    longitude = lng,
+                    remarks = remarks,
+                    items = emptyList()
+                )
+            }
+        }
+        if (payloads.isNotEmpty()) {
+            runCatching { api.syncPrescriptions(PrescriptionSyncRequest(prescriptions = payloads)) }
+        }
+    }
+
+    private fun buildProductSelectItems(): List<SearchableSelectItem> {
+        return _uiState.value.products
+            .map { product ->
+                val brand = product.brandName?.trim()?.takeIf { it.isNotBlank() } ?: product.displayName
+                val subtitle = listOfNotNull(
+                    product.genericName?.trim()?.takeIf { it.isNotBlank() },
+                    product.strength?.trim()?.takeIf { it.isNotBlank() }
+                ).joinToString(" / ").takeIf { it.isNotBlank() }
+                SearchableSelectItem(
+                    title = brand,
+                    subtitle = subtitle,
+                    keywords = listOfNotNull(product.dosageForm, product.category).joinToString(" ")
+                )
+            }
+            .distinctBy { "${it.title.lowercase()}|${it.subtitle.orEmpty().lowercase()}" }
     }
 
     private fun padBrandSlots(brands: List<String>): List<String> {
