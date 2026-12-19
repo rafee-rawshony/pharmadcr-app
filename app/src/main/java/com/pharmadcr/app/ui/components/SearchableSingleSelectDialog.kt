@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -23,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,6 +47,61 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 
+data class SearchableSelectItem(
+    val title: String,
+    val subtitle: String? = null,
+    val keywords: String = ""
+)
+
+private val ACRONYM_STOP_WORDS = setOf("of", "and", "&", "the", "for", "in")
+
+private fun normalizeSearchToken(value: String): String {
+    return value
+        .replace("/", "")
+        .replace("-", "")
+        .replace(".", "")
+        .replace(" ", "")
+        .lowercase()
+}
+
+private fun buildTitleAcronym(title: String): String {
+    return title
+        .split(Regex("[\\s\\-/(),]+"))
+        .map { it.trim() }
+        .filter { token ->
+            token.isNotEmpty() && token.lowercase() !in ACRONYM_STOP_WORDS
+        }
+        .mapNotNull { it.firstOrNull()?.lowercaseChar() }
+        .joinToString("")
+}
+
+// Matches direct text, punctuation-stripped tokens (e.g. "na" -> "N/A"), keywords/aliases, or stop-word-filtered acronyms.
+private fun matchesSearchQuery(item: SearchableSelectItem, rawQuery: String): Boolean {
+    val query = rawQuery.trim()
+    if (query.isEmpty()) return true
+
+    val subtitle = item.subtitle.orEmpty()
+    if (item.title.contains(query, ignoreCase = true) ||
+        subtitle.contains(query, ignoreCase = true) ||
+        item.keywords.contains(query, ignoreCase = true)
+    ) {
+        return true
+    }
+
+    val normalizedQuery = normalizeSearchToken(query)
+    if (normalizedQuery.isEmpty()) return true
+
+    if (normalizeSearchToken(item.title).contains(normalizedQuery) ||
+        normalizeSearchToken(subtitle).contains(normalizedQuery) ||
+        normalizeSearchToken(item.keywords).contains(normalizedQuery)
+    ) {
+        return true
+    }
+
+    val acronym = buildTitleAcronym(item.title)
+    return acronym.isNotEmpty() && (acronym.startsWith(normalizedQuery) || acronym.contains(normalizedQuery))
+}
+
 @Composable
 fun SearchableSingleSelectDialog(
     items: List<String>,
@@ -54,17 +111,40 @@ fun SearchableSingleSelectDialog(
     selectedItem: String? = null,
     subtitleProvider: ((String) -> String?)? = null
 ) {
+    val mappedItems = remember(items, subtitleProvider) {
+        items.map { item ->
+            SearchableSelectItem(
+                title = item,
+                subtitle = subtitleProvider?.invoke(item)
+            )
+        }
+    }
+    SearchableSingleSelectDialog(
+        items = mappedItems,
+        onItemSelected = { selected -> onItemSelected(selected.title) },
+        onDismissRequest = onDismissRequest,
+        title = title,
+        selectedTitle = selectedItem
+    )
+}
+
+@JvmName("SearchableSingleSelectItemDialog")
+@Composable
+fun SearchableSingleSelectDialog(
+    items: List<SearchableSelectItem>,
+    onItemSelected: (SearchableSelectItem) -> Unit,
+    onDismissRequest: () -> Unit,
+    title: String? = null,
+    selectedTitle: String? = null
+) {
     var searchQuery by remember { mutableStateOf("") }
 
-    val filteredItems = remember(items, searchQuery, subtitleProvider) {
+    val filteredItems = remember(items, searchQuery) {
         val q = searchQuery.trim()
         if (q.isEmpty()) {
             items
         } else {
-            items.filter { item ->
-                item.contains(q, ignoreCase = true) ||
-                    (subtitleProvider?.invoke(item)?.contains(q, ignoreCase = true) == true)
-            }
+            items.filter { item -> matchesSearchQuery(item, q) }
         }
     }
 
@@ -193,8 +273,8 @@ fun SearchableSingleSelectDialog(
                             .weight(1f)
                     ) {
                         items(filteredItems) { item ->
-                            val isSelected = item == selectedItem
-                            val subtitle = subtitleProvider?.invoke(item)?.takeIf { it.isNotBlank() }
+                            val isSelected = item.title == selectedTitle
+                            val subtitle = item.subtitle?.takeIf { it.isNotBlank() }
 
                             Row(
                                 modifier = Modifier
@@ -219,7 +299,7 @@ fun SearchableSingleSelectDialog(
                                     verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Text(
-                                        text = item,
+                                        text = item.title,
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                                         color = MaterialTheme.colorScheme.primary,
@@ -253,6 +333,25 @@ fun SearchableSingleSelectDialog(
                                 color = MaterialTheme.colorScheme.outlineVariant
                             )
                         }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    Button(
+                        onClick = onDismissRequest,
+                        shape = RoundedCornerShape(4.dp),
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 0.dp),
+                        modifier = Modifier.height(36.dp)
+                    ) {
+                        Text(
+                            text = "Close",
+                            style = MaterialTheme.typography.labelLarge
+                        )
                     }
                 }
             }

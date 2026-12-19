@@ -14,6 +14,7 @@ import com.pharmadcr.app.data.remote.dto.MorningInstituteDto
 import com.pharmadcr.app.data.remote.dto.QualificationReferenceDto
 import com.pharmadcr.app.data.remote.dto.ReferenceProductDto
 import com.pharmadcr.app.data.remote.dto.TerritoryReferenceDto
+import com.pharmadcr.app.ui.components.SearchableSelectItem
 import com.pharmadcr.app.util.ImageCompressor
 import com.pharmadcr.app.util.LocationHelper
 import kotlinx.coroutines.Job
@@ -39,8 +40,8 @@ object CreateDoctorDefaults {
         "July", "August", "September", "October", "November", "December"
     )
     val NON_QUALIFIED_DEGREES = listOf(
-        "DMF", "LMAF", "MATS", "SACMO", "RMP", "PC",
-        "CHCP", "DHMS", "BHMS", "BAMS", "BUMS", "Palli Chikitsok"
+        "BAMS", "BHMS", "BHS", "DDT", "DHMS", "DMA",
+        "DMF", "DMS", "LMAF", "LMP", "MVBV", "RMP"
     )
     val QUALIFIED_DEGREES = listOf("MBBS", "BDS")
     val CHAMBER_TYPES = listOf("Private Chamber", "Clinic", "Hospital", "Diagnostic Center")
@@ -72,12 +73,12 @@ data class CreateDoctorUiState(
     val morningInstitute: String = "",
 
     // Section 2: Qualification Information
-    val isQualified: Boolean = true,
-    val degree: String = "MBBS",
-    val specialty: String = "General Practitioner",
+    val isQualified: Boolean = false,
+    val degree: String = "",
+    val specialty: String = "",
     val specializeDegrees: List<String> = emptyList(),
     val designation: String = "",
-    val doctorClass: String = "B",
+    val doctorClass: String = "C",
 
     // Section 3: Duplicate Check & Live Search
     val duplicateChecked: Boolean = false,
@@ -339,13 +340,72 @@ class CreateDoctorViewModel(
 
     // --- Section 2: Qualification & Auto-Class ---
 
+    fun morningInstituteSelectItems(): List<SearchableSelectItem> {
+        val list = _uiState.value.morningInstitutes
+        val naEntry = list.firstOrNull {
+            it.displayName.replace("/", "").replace(" ", "").equals("NA", ignoreCase = true)
+        }
+        val pinnedNa = SearchableSelectItem(
+            title = "N/A",
+            subtitle = naEntry?.location?.takeIf { it.isNotBlank() } ?: "Private Chamber Only",
+            keywords = "NA N/A Private Chamber Only"
+        )
+        val others = list.filterNot {
+            it.displayName.replace("/", "").replace(" ", "").equals("NA", ignoreCase = true)
+        }.map { inst ->
+            SearchableSelectItem(
+                title = inst.displayName,
+                subtitle = inst.location,
+                keywords = buildInstituteAliases(inst)
+            )
+        }
+        return listOf(pinnedNa) + others
+    }
+
+    // Combines backend shortName with irregular Bangladesh hospital aliases so acronym search always resolves them.
+    private fun buildInstituteAliases(institute: MorningInstituteDto): String {
+        val name = institute.displayName
+        val lower = name.lowercase()
+        val aliases = mutableListOf<String>()
+        institute.shortName?.takeIf { it.isNotBlank() }?.let { aliases += it }
+
+        if ("cardiovascular" in lower) aliases += "NICVD"
+        if ("suhrawardy" in lower) aliases += "ShSMC"
+        if ("bangabandhu" in lower || "bangladesh medical university" in lower || "bsmmu" in lower || "bmu" in lower) {
+            aliases += "BMU BSMMU PG"
+        }
+        if ("salimullah" in lower || "mitford" in lower) aliases += "SSMC Mitford"
+        if ("osmani" in lower) aliases += "SOMCH"
+        if ("neurosciences" in lower) aliases += "NINS"
+        if ("traumatology" in lower || "orthopaedic" in lower) aliases += "NITOR Pangu"
+        if ("ophthalmology" in lower) aliases += "NIO"
+        if ("cancer" in lower) aliases += "NICRH"
+        if ("kidney" in lower) aliases += "NIKDU"
+        if ("chest" in lower) aliases += "NIDCH"
+        if ("mental" in lower) aliases += "NIMH"
+        if ("birdem" in lower || "ibrahim" in lower) aliases += "BIRDEM"
+        if ("icddr" in lower) aliases += "ICDDRB"
+        if ("combined military" in lower) aliases += "CMH"
+        if ("kurmitola" in lower) aliases += "KGH"
+        if ("mugda" in lower) aliases += "MuMCH"
+        if ("dhaka medical" in lower) aliases += "DMC DMCH"
+        if ("rajshahi medical" in lower) aliases += "RMCH"
+        if ("chittagong medical" in lower || "chattogram medical" in lower) aliases += "CMCH"
+        if ("mymensingh medical" in lower) aliases += "MMCH"
+        if ("khulna medical" in lower) aliases += "KMCH"
+        if ("sher-e-bangla" in lower || "barishal" in lower || "barisal" in lower) aliases += "SBMCH"
+        if ("ziaur rahman" in lower) aliases += "SZMCH"
+
+        return aliases.joinToString(" ")
+    }
+
     fun availableDegrees(): List<String> {
         val state = _uiState.value
         return if (state.isQualified) {
             state.qualificationReference?.qualifiedDegrees?.takeIf { it.isNotEmpty() }
                 ?: CreateDoctorDefaults.QUALIFIED_DEGREES
         } else {
-            state.qualificationReference?.nonQualifiedMap?.keys?.toList()?.takeIf { it.isNotEmpty() }
+            state.qualificationReference?.nonQualifiedMap?.keys?.toList()?.sorted()?.takeIf { it.isNotEmpty() }
                 ?: CreateDoctorDefaults.NON_QUALIFIED_DEGREES
         }
     }
@@ -369,6 +429,12 @@ class CreateDoctorViewModel(
                     "Senior Consultant", "Junior Consultant", "Consultant",
                     "Registrar", "Assistant Registrar", "Medical Officer", "General Practitioner"
                 )
+        } else if (state.degree.isBlank()) {
+            val allMapped = state.qualificationReference?.nonQualifiedMap?.keys
+                ?.flatMap { extractNonQualifiedDesignations(state.qualificationReference.nonQualifiedMap, it) }
+                ?.distinct()
+                ?.sorted()
+            allMapped?.takeIf { it.isNotEmpty() } ?: extractNonQualifiedDesignations(null, "")
         } else {
             extractNonQualifiedDesignations(state.qualificationReference?.nonQualifiedMap, state.degree)
         }
@@ -377,41 +443,15 @@ class CreateDoctorViewModel(
     fun onQualifiedToggle(qualified: Boolean) {
         if (_uiState.value.isPersonalLocked) return
         _uiState.update { state ->
-            if (qualified) {
-                val defaultDegree = state.qualificationReference?.qualifiedDegrees?.firstOrNull() ?: "MBBS"
-                // Qualified doctors without post-graduate degrees default to Class B and general practice specialty.
-                state.copy(
-                    isQualified = true,
-                    degree = defaultDegree,
-                    specializeDegrees = emptyList(),
-                    specialty = defaultSpecialtyForDegree(defaultDegree),
-                    designation = "",
-                    doctorClass = "B"
-                )
-            } else {
-                val nonQualDegrees = state.qualificationReference?.nonQualifiedMap?.keys?.toList()
-                    ?.takeIf { it.isNotEmpty() }
-                    ?: CreateDoctorDefaults.NON_QUALIFIED_DEGREES
-                val firstDegree = nonQualDegrees.firstOrNull().orEmpty()
-                val mappedDesignations = extractNonQualifiedDesignations(
-                    state.qualificationReference?.nonQualifiedMap,
-                    firstDegree
-                )
-                // Non-qualified practitioners are always classified as Class C with degree-filtered designations.
-                state.copy(
-                    isQualified = false,
-                    degree = firstDegree,
-                    specializeDegrees = emptyList(),
-                    specialty = "",
-                    designation = if (mappedDesignations.size == 1) mappedDesignations.first() else "",
-                    doctorClass = "C",
-                    bmdcError = if (state.bmdcCode.isNotEmpty() && !BMDC_REGEX.matches(state.bmdcCode)) {
-                        state.bmdcError
-                    } else {
-                        null
-                    }
-                )
-            }
+            // Clear dependent qualification fields on mode switch and immediately update Class (B vs C).
+            state.copy(
+                isQualified = qualified,
+                degree = "",
+                specializeDegrees = emptyList(),
+                specialty = "",
+                designation = "",
+                doctorClass = if (qualified) "B" else "C"
+            )
         }
     }
 
@@ -423,7 +463,11 @@ class CreateDoctorViewModel(
                 state.copy(
                     degree = degree,
                     doctorClass = if (hasSpecialize) "A" else "B",
-                    specialty = if (hasSpecialize) state.specialty else defaultSpecialtyForDegree(degree)
+                    specialty = if (!hasSpecialize || state.specialty.isBlank()) {
+                        defaultSpecialtyForDegree(degree)
+                    } else {
+                        state.specialty
+                    }
                 )
             } else {
                 val mapped = extractNonQualifiedDesignations(state.qualificationReference?.nonQualifiedMap, degree)
@@ -456,7 +500,7 @@ class CreateDoctorViewModel(
             } else {
                 "B"
             }
-            val updatedSpecialty = if (state.isQualified && degrees.isEmpty()) {
+            val updatedSpecialty = if (state.isQualified && degrees.isEmpty() && state.degree.isNotBlank()) {
                 defaultSpecialtyForDegree(state.degree)
             } else {
                 state.specialty

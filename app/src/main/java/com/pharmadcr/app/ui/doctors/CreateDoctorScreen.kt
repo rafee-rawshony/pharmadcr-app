@@ -36,6 +36,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Assignment
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.outlined.Add
@@ -52,6 +53,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -68,9 +70,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -382,66 +381,92 @@ fun CreateDoctorScreen(
                 )
             }
 
-            // 2. Doctor Qualification Information
-            SectionCard(
-                title = "Doctor Qualification Information",
-                trailing = {
-                    ClassificationBadge(label = "Class: ${uiState.doctorClass}")
-                }
-            ) {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    SegmentedButton(
-                        selected = uiState.isQualified,
-                        onClick = { viewModel.onQualifiedToggle(true) },
+            // 2. Doctor Qualification Information (Compact Reference Layout)
+            CompactSectionContainer(title = "Doctor Qualification Information") {
+                MorningInstituteSelectorBox(
+                    value = uiState.morningInstitute,
+                    enabled = !uiState.isPersonalLocked,
+                    onClick = { activePicker = ActivePicker.MorningInstitute }
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = !uiState.isPersonalLocked) {
+                            viewModel.onQualifiedToggle(!uiState.isQualified)
+                        },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Checkbox(
+                        checked = uiState.isQualified,
+                        onCheckedChange = { viewModel.onQualifiedToggle(it) },
                         enabled = !uiState.isPersonalLocked,
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
-                    ) {
-                        Text("Qualified")
-                    }
-                    SegmentedButton(
-                        selected = !uiState.isQualified,
-                        onClick = { viewModel.onQualifiedToggle(false) },
-                        enabled = !uiState.isPersonalLocked,
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
-                    ) {
-                        Text("Non-Qualified")
-                    }
+                        modifier = Modifier.size(32.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Is A Qualified Doctor",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (uiState.isPersonalLocked) {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        }
+                    )
                 }
 
-                PickerTextField(
+                CompactDialogSelectorBox(
                     label = "Degree *",
                     value = uiState.degree,
+                    placeholder = "Select Degree",
                     enabled = !uiState.isPersonalLocked,
-                    onClick = { activePicker = ActivePicker.Degree },
-                    modifier = Modifier.fillMaxWidth()
+                    onClick = { activePicker = ActivePicker.Degree }
                 )
 
                 if (uiState.isQualified) {
-                    // Specialty appears above Specialize Degree per qualification flow requirements.
-                    PickerTextField(
-                        label = "Specialty *",
-                        value = uiState.specialty,
+                    CompactDialogSelectorBox(
+                        label = "Specialized Degree",
+                        value = uiState.specializeDegrees.joinToString(", "),
+                        placeholder = "Select Specialized Degree",
                         enabled = !uiState.isPersonalLocked,
-                        onClick = { activePicker = ActivePicker.Specialty },
-                        modifier = Modifier.fillMaxWidth()
+                        onClick = { activePicker = ActivePicker.SpecializeDegrees }
                     )
 
-                    PickerTextField(
-                        label = "Specialize Degree (Optional)",
-                        value = uiState.specializeDegrees.joinToString(", "),
+                    CompactDialogSelectorBox(
+                        label = "Speciality",
+                        value = uiState.specialty,
+                        placeholder = "Select Speciality",
                         enabled = !uiState.isPersonalLocked,
-                        onClick = { activePicker = ActivePicker.SpecializeDegrees },
-                        modifier = Modifier.fillMaxWidth()
+                        onClick = { activePicker = ActivePicker.Specialty }
                     )
                 }
 
-                PickerTextField(
+                CompactDialogSelectorBox(
                     label = "Designation *",
                     value = uiState.designation,
+                    placeholder = "Select Designation",
                     enabled = !uiState.isPersonalLocked,
-                    onClick = { activePicker = ActivePicker.Designation },
-                    modifier = Modifier.fillMaxWidth()
+                    onClick = { activePicker = ActivePicker.Designation }
                 )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Class : ",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = uiState.doctorClass,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
 
             // 3. Mandatory Check Duplicate Button
@@ -740,9 +765,11 @@ fun CreateDoctorScreen(
 
         ActivePicker.MorningInstitute -> SearchableSingleSelectDialog(
             title = "Select Morning Institute",
-            items = uiState.morningInstitutes.map { it.displayName },
-            selectedItem = uiState.morningInstitute,
-            onItemSelected = viewModel::onMorningInstituteSelected,
+            items = viewModel.morningInstituteSelectItems(),
+            selectedTitle = uiState.morningInstitute,
+            onItemSelected = { selected ->
+                viewModel.onMorningInstituteSelected(selected.title)
+            },
             onDismissRequest = { activePicker = null }
         )
 
@@ -1346,6 +1373,132 @@ private fun CompactDropdownSelectorBox(
                         }
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MorningInstituteSelectorBox(
+    value: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = if (enabled) {
+            MaterialTheme.colorScheme.surface
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+        },
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Morning Institute Name *",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = value.ifBlank { " " },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 4.dp)
+                    )
+                    HorizontalDivider(
+                        thickness = 1.dp,
+                        color = MaterialTheme.colorScheme.outline
+                    )
+                }
+            }
+
+            IconButton(
+                onClick = onClick,
+                enabled = enabled,
+                modifier = Modifier.size(38.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.Assignment,
+                    contentDescription = "Select Morning Institute",
+                    tint = if (enabled) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactDialogSelectorBox(
+    label: String,
+    value: String,
+    placeholder: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary
+        )
+        Surface(
+            shape = RoundedCornerShape(4.dp),
+            color = if (enabled) {
+                MaterialTheme.colorScheme.surface
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+            },
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(46.dp)
+                .clickable(enabled = enabled, onClick = onClick)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                Text(
+                    text = value.ifBlank { placeholder },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (value.isBlank()) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
